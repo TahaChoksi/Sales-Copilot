@@ -83,12 +83,15 @@ class Recommendation(StrictModel):
     supporting_facts: list[str] = Field(default_factory=list)
 
 
+CURRENT_ENGINE: Literal["rules-v0.2"] = "rules-v0.2"
+
+
 class AnalysisResult(StrictModel):
     buying_signal: BuyingSignal
     objections: list[Objection]
     evidence: list[str]
     recommendation: Recommendation | None = None
-    engine: Literal["rules-v0.1"] = "rules-v0.1"
+    engine: Literal["rules-v0.1", "rules-v0.2"] = CURRENT_ENGINE
 
 
 class ProcessedTurn(StrictModel):
@@ -99,7 +102,22 @@ class ProcessedTurn(StrictModel):
     analysis: AnalysisResult
 
 
+class AnsweredQuestion(StrictModel):
+    question_turn_id: str
+    answer_turn_id: str
+    confirmation_turn_id: str
+
+
+class ResolvedConcern(StrictModel):
+    objection: Objection
+    concern_turn_id: str
+    resolution_turn_id: str
+
+
 class ConversationState(StrictModel):
+    goal_turn_ids: list[str] = Field(default_factory=list)
+    answered_questions: list[AnsweredQuestion] = Field(default_factory=list)
+    resolved_concerns: list[ResolvedConcern] = Field(default_factory=list)
     last_customer_message: str | None = None
     last_salesperson_message: str | None = None
     last_customer_signal: BuyingSignal | None = None

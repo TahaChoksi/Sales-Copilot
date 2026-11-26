@@ -1,0 +1,260 @@
+{
+  "case_count": 12,
+  "dataset_sha256": "319f9f10c224966349a4649d07ed1279c34bf365397c7ed16e43e4035a82c9a9",
+  "errors": [
+    {
+      "case_id": "timing-v1-001",
+      "evidence_is_literal": true,
+      "expected_objections": [],
+      "expected_signal": "neutral",
+      "predicted_objections": [],
+      "predicted_signal": "deferral"
+    },
+    {
+      "case_id": "timing-v1-002",
+      "evidence_is_literal": true,
+      "expected_objections": [],
+      "expected_signal": "deferral",
+      "predicted_objections": [],
+      "predicted_signal": "neutral"
+    },
+    {
+      "case_id": "timing-v1-003",
+      "evidence_is_literal": true,
+      "expected_objections": [],
+      "expected_signal": "information_request",
+      "predicted_objections": [],
+      "predicted_signal": "deferral"
+    },
+    {
+      "case_id": "timing-v1-004",
+      "evidence_is_literal": true,
+      "expected_objections": [],
+      "expected_signal": "deferral",
+      "predicted_objections": [],
+      "predicted_signal": "neutral"
+    },
+    {
+      "case_id": "timing-v1-006",
+      "evidence_is_literal": true,
+      "expected_objections": [],
+      "expected_signal": "deferral",
+      "predicted_objections": [],
+      "predicted_signal": "neutral"
+    },
+    {
+      "case_id": "timing-v1-008",
+      "evidence_is_literal": true,
+      "expected_objections": [],
+      "expected_signal": "deferral",
+      "predicted_objections": [],
+      "predicted_signal": "neutral"
+    },
+    {
+      "case_id": "timing-v1-010",
+      "evidence_is_literal": true,
+      "expected_objections": [],
+      "expected_signal": "deferral",
+      "predicted_objections": [],
+      "predicted_signal": "neutral"
+    },
+    {
+      "case_id": "timing-v1-011",
+      "evidence_is_literal": true,
+      "expected_objections": [],
+      "expected_signal": "purchase_intent",
+      "predicted_objections": [],
+      "predicted_signal": "deferral"
+    },
+    {
+      "case_id": "timing-v1-012",
+      "evidence_is_literal": true,
+      "expected_objections": [],
+      "expected_signal": "deferral",
+      "predicted_objections": [],
+      "predicted_signal": "neutral"
+    }
+  ],
+  "evidence_fragment_count": 3,
+  "joint_accuracy": 0.25,
+  "literal_evidence_rate": 1.0,
+  "objection_exact_match": 1.0,
+  "objection_macro_f1": 0.0,
+  "objection_micro": {
+    "f1": 0.0,
+    "fn": 0,
+    "fp": 0,
+    "precision": 0.0,
+    "recall": 0.0,
+    "support": 0,
+    "tp": 0
+  },
+  "objection_per_label": {
+    "cancellation_or_refund": {
+      "f1": 0.0,
+      "fn": 0,
+      "fp": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "support": 0,
+      "tp": 0
+    },
+    "price": {
+      "f1": 0.0,
+      "fn": 0,
+      "fp": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "support": 0,
+      "tp": 0
+    },
+    "product_fit": {
+      "f1": 0.0,
+      "fn": 0,
+      "fp": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "support": 0,
+      "tp": 0
+    },
+    "time_commitment": {
+      "f1": 0.0,
+      "fn": 0,
+      "fp": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "support": 0,
+      "tp": 0
+    },
+    "trust": {
+      "f1": 0.0,
+      "fn": 0,
+      "fp": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "support": 0,
+      "tp": 0
+    }
+  },
+  "predictor": "rules-v0.1",
+  "signal_accuracy": 0.25,
+  "signal_macro_f1": 0.06593406593406594,
+  "signal_per_label": {
+    "conditional_interest": {
+      "f1": 0.0,
+      "fn": 0,
+      "fp": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "support": 0,
+      "tp": 0
+    },
+    "deferral": {
+      "f1": 0.0,
+      "fn": 6,
+      "fp": 3,
+      "precision": 0.0,
+      "recall": 0.0,
+      "support": 6,
+      "tp": 0
+    },
+    "information_request": {
+      "f1": 0.0,
+      "fn": 1,
+      "fp": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "support": 1,
+      "tp": 0
+    },
+    "neutral": {
+      "f1": 0.46153846153846156,
+      "fn": 1,
+      "fp": 6,
+      "precision": 0.3333333333333333,
+      "recall": 0.75,
+      "support": 4,
+      "tp": 3
+    },
+    "positive_interest": {
+      "f1": 0.0,
+      "fn": 0,
+      "fp": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "support": 0,
+      "tp": 0
+    },
+    "purchase_intent": {
+      "f1": 0.0,
+      "fn": 1,
+      "fp": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "support": 1,
+      "tp": 0
+    },
+    "refusal": {
+      "f1": 0.0,
+      "fn": 0,
+      "fp": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "support": 0,
+      "tp": 0
+    }
+  },
+  "slices": {
+    "domain:course": {
+      "count": 6,
+      "joint_correct": 1
+    },
+    "domain:software": {
+      "count": 6,
+      "joint_correct": 2
+    },
+    "speaker:customer": {
+      "count": 12,
+      "joint_correct": 3
+    },
+    "tag:approval": {
+      "count": 2,
+      "joint_correct": 0
+    },
+    "tag:billing": {
+      "count": 2,
+      "joint_correct": 1
+    },
+    "tag:cohort": {
+      "count": 2,
+      "joint_correct": 1
+    },
+    "tag:control": {
+      "count": 6,
+      "joint_correct": 3
+    },
+    "tag:explicit_delay": {
+      "count": 6,
+      "joint_correct": 0
+    },
+    "tag:migration": {
+      "count": 2,
+      "joint_correct": 1
+    },
+    "tag:registration": {
+      "count": 2,
+      "joint_correct": 0
+    },
+    "tag:schedule": {
+      "count": 2,
+      "joint_correct": 0
+    }
+  },
+  "source_sha256": {
+    "coaching.py": "3eb1065e99101dee8d6f9e96d10055d35218ce7e6a9200bee631057bb833cbb9",
+    "detection.py": "6f786a5699127625040c3c8fbc6714d296499447dfa23a59100ea9f5c15052da",
+    "evaluation.py": "ffdcd3922c3e3ee5c58afcb86ebd6e04bcd00cd3bead9128be1ed966ac1419b7",
+    "schemas.py": "5f13e7816e35d2450203383d85dbe973b42f3567c538588cc0bd8d7e885b4c72",
+    "store.py": "10e3ef16a52ebb3ce94e19216516d8c4b11fa2ca09e4037c9b74c67b2d2bb5f6"
+  }
+}

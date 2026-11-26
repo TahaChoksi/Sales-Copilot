@@ -14,6 +14,61 @@ resemble existing regression tests, so this is not an independent estimate of
 performance on unseen conversations. Labels are provisional until a human
 reviewer checks them against the guidance below.
 
+## Blind AI review and dataset v1.1
+
+A separate AI reviewer received the speaker, transcript text and annotation
+guidance for all 60 turns, in their original order. The review input omitted
+the original labels, tags, evidence, rationales and classifier predictions.
+[The independent annotations](blind_ai_review_v1.jsonl) record a rationale and
+literal evidence for each decision. Before adjudication, the reviewer agreed
+with v1 on 59 of 60 buying signals and all 60 objection sets. Human review is
+still pending.
+
+The single disagreement was `sales-v1-031`, “I'm not sure yet; I don't trust
+the advertised results.” The v1 annotation inferred a deferred decision from
+“not sure yet.” Under the guidance, deferral requires an explicit postponement
+or request for time. The [v1.1 dataset](sales_signals_v1_1.jsonl) records
+`neutral` with the `trust` objection and revises the tags, rationale and
+evidence for that case. Case IDs are stable across versions. This is a label
+revision on the same examples and does not expand test coverage.
+
+The [v1.1 rule baseline](baseline_rules_v0_1_dataset_v1_1.json) gives 46/60
+correct signals (76.67%) and 45/60 joint matches (75.00%). The classifier
+at v0.1 predicted deferral on the revised case. To evaluate that dataset, pass
+`--dataset ml/evaluation/sales_signals_v1_1.jsonl` to the evaluation command
+below. The default command and the original report use v1.
+
+## Decision timing challenge set
+
+The [12 new synthetic turns](decision_timing_v1.jsonl) form six pairs across
+course and software scenarios. Each pair contains an explicit delay and a
+control. The controls include uncertainty, a scheduling question, a transaction
+request and a date unrelated to a buying decision. Labels were written before
+running the classifier. The cases were selected to probe a known weakness and
+have provisional AI-authored labels.
+
+The [rules-v0.1 report](baseline_rules_v0_1_decision_timing.json) records three
+correct signals out of twelve. All six explicit delays were classified as
+neutral. Three controls containing “not sure yet” were classified as deferrals,
+including a customer asking to register. All twelve objection sets matched
+the empty expected set. These figures describe this targeted challenge only.
+
+Run the baseline command below with
+`--dataset ml/evaluation/decision_timing_v1.jsonl` to evaluate the current rules.
+Keep members of a pair together when handling data splits. The cases and their
+errors are now visible and should be treated as development evidence for any
+subsequent timing-rule changes.
+
+## Decision timing rule update
+
+Rules v0.2 removes “not sure yet” as a standalone deferral trigger and recognizes
+explicit requests to pause a buying decision or proceed with registration.
+The updated rules score 12/12 on the decision timing development cases (v0.1
+scored 3/12) and 47/60 on buying signals in dataset v1.1 (previously 46/60).
+On the original v1 labels they score 46/60 (previously 47/60) because case 031
+has different labels across versions. The timing cases informed this change.
+Generalization to new conversations still requires independent evaluation.
+
 ## Run the baseline
 
 From the repository root, with the existing development environment installed:

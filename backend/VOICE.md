@@ -188,7 +188,9 @@ npm test --prefix extension
 Backend tests cover framing, clocks, pause retention, bounded buffering, final/
 partial handling, speaker/quality gates, lifecycle, correction idempotency, error
 privacy and old API compatibility. The Node tests exercise PCM conversion, quiet
-frames, channel mixing and partial-frame flushing; they do not run Chrome APIs.
+frames, channel mixing and partial-frame flushing. Simulated socket tests cover
+final acknowledgement, closure before acknowledgement and a delayed close after
+capture restarts. These tests run without Chrome APIs.
 
 An offline word-error evaluator accepts only explicitly authorised local clips:
 

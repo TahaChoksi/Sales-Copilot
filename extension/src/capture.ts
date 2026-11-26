@@ -17,8 +17,8 @@ type RecordEvent = {
 };
 type Source = {stream: MediaStream; socket: WebSocket; context?: AudioContext;
   playback?: AudioContext;
-  worklet?: AudioWorkletNode; source?: MediaStreamAudioSourceNode; stopped: Promise<void>;
-  finish: () => void; flushed?: () => void; sent: number; acknowledgedMs: number};
+  worklet?: AudioWorkletNode; source?: MediaStreamAudioSourceNode; stopped: Promise<boolean>;
+  finish: (confirmed: boolean) => void; flushed?: () => void; sent: number; acknowledgedMs: number};
 const sources: Source[] = [];
 let sessionId: string | null = null;
 let stopping = false;
@@ -91,8 +91,8 @@ function fail(message: string): void {
 
 async function connectSource(stream: MediaStream, role: Speaker, label: string, playback?: AudioContext): Promise<void> {
   const socket = new WebSocket(`${WS}/api/v1/sessions/${sessionId}/audio`);
-  let finish!: () => void;
-  const stopped = new Promise<void>((resolve) => { finish = resolve; });
+  let finish!: (confirmed: boolean) => void;
+  const stopped = new Promise<boolean>((resolve) => { finish = resolve; });
   const source: Source = {stream, socket, stopped, finish, playback, sent: 0, acknowledgedMs: 0};
   sources.push(source);
   const ready = new Promise<void>((resolve, reject) => {
@@ -109,7 +109,7 @@ async function connectSource(stream: MediaStream, role: Speaker, label: string, 
         const data = message.data as WordGap;
         append("pauses", `${label}: measured low-energy interval ${data.duration_ms} ms (${data.start_ms}–${data.end_ms} ms).`);
       }
-      if (message.type === "audio_stopped") source.finish();
+      if (message.type === "audio_stopped") source.finish(true);
       if (message.type === "error") {
         clearTimeout(timeout);
         const error = new Error(`Local audio service: ${String(message.code)}. Stop and review capture.`);
@@ -119,12 +119,12 @@ async function connectSource(stream: MediaStream, role: Speaker, label: string, 
     socket.onerror = () => {
       clearTimeout(timeout);
       reject(new Error("Cannot connect to the local audio service. Check the server and extension origin setting."));
-      if (!stopping) fail("Audio connection failed. Capture stopped.");
+      if (!stopping && sources.includes(source)) fail("Audio connection failed. Capture stopped.");
     };
     socket.onclose = () => {
-      clearTimeout(timeout); source.finish();
+      clearTimeout(timeout); source.finish(false);
       reject(new Error("Audio service closed before becoming ready."));
-      if (!stopping) fail("Audio connection closed unexpectedly. Capture stopped; pending audio may be incomplete.");
+      if (!stopping && sources.includes(source)) fail("Audio connection closed unexpectedly. Capture stopped; pending audio may be incomplete.");
     };
   });
   await ready;
@@ -167,8 +167,13 @@ async function stopCapture(): Promise<void> {
     if (source.playback && source.playback.state !== "closed") await source.playback.close();
     if (source.socket.readyState === WebSocket.OPEN) {
       source.socket.send(JSON.stringify({type: "stop"}));
-      const completed = await Promise.race([source.stopped.then(() => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 30000))]);
-      if (!completed) captureError = "Audio stopped, but final transcription timed out. Review the last transcript.";
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const deadline = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), 30000); });
+      const confirmed = await Promise.race([source.stopped, deadline]);
+      clearTimeout(timer);
+      if (!confirmed) captureError ??= "Final transcription was not confirmed. Review the last transcript.";
+    } else {
+      captureError ??= "Final transcription was not confirmed. Review the last transcript.";
     }
     source.socket.close();
   }));

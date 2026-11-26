@@ -138,7 +138,7 @@ Receive an event:
       "objections": ["time_commitment"],
       "evidence": ["don't have enough time"],
       "recommendation": {"action":"clarify_time_available", "suggested_response":"...", "rationale":"...", "supporting_facts":[]},
-      "engine":"rules-v0.1"
+      "engine":"rules-v0.2"
     }
   }
 }
@@ -158,7 +158,7 @@ The same `TurnInput` and `ProcessedTurn` schemas are used by the REST and WebSoc
 - Conservative quotation and hypothetical-intent guards; explicit conditional
   subscriptions remain conditional, with literal transcript evidence
 - Salesperson turns retained but not analysed for buyer intent
-- Local in-memory history and basic conversation state (latest messages, observed concerns), simple end-session control, deterministic tests
+- Local in-memory history and conversation state (latest messages, observed concerns and evidence-linked updates), simple end-session control, deterministic tests
 
 **Not implemented yet**
 - No speaker diarisation, camera-image analysis, or verified live Meet integration;
@@ -199,6 +199,19 @@ ID can read that session. History grows for the lifetime of the process, and
 snapshots copy the complete history; this is suitable for short local demos only.
 No response-time or model-accuracy target has been measured.
 
+## Conversation state
+
+Session snapshots include three additional lists under `state`. Each ID refers to
+an entry in the same snapshot's `turns` list.
+
+- `goal_turn_ids` records single customer statements beginning “My goal is to” or “Our goal is to”.
+- `answered_questions` links a customer question ending in a single question mark, the next salesperson turn, and the customer's immediate confirmation “That answers my question.”
+- `resolved_concerns` links the latest observed concern of a given type to an explicit customer statement such as “Price is no longer a concern.” A later detected concern of the same type reopens it. Historical categories remain in `observed_objections`.
+
+These initial English rules cover a narrow set of phrases. An empty list means
+the rules found no matching evidence. Session state uses confirmed turns in
+the order they entered the session.
+
 ## Next development steps
 
 The initial synthetic evaluation set, annotation guidance and recorded rule
@@ -208,12 +221,11 @@ It measures interpretation separately from passing regression tests; it is not
 an independently reviewed estimate of real-world accuracy.
 
 1. Review the provisional labels and annotation guidelines with a second annotator.
-2. Extend basic conversation state to track goals, answered questions and explicitly resolved concerns with unit tests.
-3. Expand independent evaluation coverage, keeping training and tuning data separate.
-4. Replace `app/detection.py` behind the existing contract with a trained classifier.
-5. Verify the Chrome audio capture harness on an authorised test call and measure
+2. Expand independent evaluation coverage, keeping training and tuning data separate.
+3. Evaluate the [offline trained signal classifier](../ml/signal_classifier/README.md) on new human-labeled scenarios before considering changes to live detection.
+4. Verify the Chrome audio capture harness on an authorised test call and measure
    transcription and pause timing accuracy before expanding meeting integration.
-6. Replace in-memory storage with a permissioned, persistent data layer only when needed.
+5. Replace in-memory storage with a permissioned, persistent data layer only when needed.
 
 ## Code map
 

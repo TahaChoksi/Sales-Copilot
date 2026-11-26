@@ -25,15 +25,25 @@ SIGNAL_PATTERNS: list[tuple[BuyingSignal, tuple[str, ...]]] = [
         r"\b(?:i(?:\s+am|'m) not interested|i (?:don't|do not) want to (?:buy|enrol|enroll|subscribe|sign up)|i (?:won't|will not) (?:buy|enrol|enroll|subscribe|sign up)|no thanks[,.]? i(?:\s+am|'m) not interested)\b",
     )),
     (BuyingSignal.CONDITIONAL_INTEREST, (
+        r"(?:^|(?<=[.!?;,])\s*|\bbut\s+)please (?:(?:register|enroll|enrol) me|sign me up) (?:if|provided that|as long as)\b",
         r"\bi(?:'ll| will| am ready to|'m ready to) (?:sign up|buy|subscribe|enrol|enroll)(?: it)? (?:if|provided that|as long as)\b",
         r"\b(?:i(?:\s+would|'d|\s+could)\s+(?:sign up|enrol|enroll|buy|subscribe|be interested)\s+if)\b",
         r"\bif (?:you|it|the course|the software|the product) (?:had|offered|included)\b[^.!?;\n]{0,80}\b(?:i(?:\s+would|'d) (?:sign up|buy|join|enrol|subscribe))\b",
     )),
     (BuyingSignal.PURCHASE_INTENT, (
         r"\b(?:where (?:can|do) i (?:pay|sign up|enrol|enroll|subscribe)|i(?:\s+am|'m) ready to (?:buy|enrol|enroll|subscribe|sign up)|i(?:\s+will|'ll) (?:sign up|buy|subscribe|enrol|enroll)|send me (?:the |a )?(?:payment|checkout) link)\b",
+        r"(?:^|(?<=[.!?;,])\s*|\bbut\s+)please (?:(?:register|enroll|enrol) me|sign me up)"
+        r"(?: for (?:this|that|the) (?:one|class|course|plan|cohort))?(?=[.!]|$)",
     )),
     (BuyingSignal.DEFERRAL, (
-        r"\b(?:let me think about it|i (?:need|want) to think about it|not sure yet|maybe later|i(?:\s+will|'ll) get back to you|need to talk (?:it over )?with my partner)\b",
+        r"\b(?:i|we) (?:need|want) (?:some |more )?time to (?:decide|make (?:a|the) decision)\b",
+        r"\b(?:let me think about it|i (?:need|want) to think about it|maybe later|i(?:\s+will|'ll) get back to you|need to talk (?:it over )?with my partner)\b",
+        r"(?:^|(?<=[.!?;,])\s*)(?:please )?(?:hold off on (?:the |our |my )?(?:renewal|purchase|decision|registration)"
+        r"|(?:let's )?put (?:the |our |my )?(?:purchase|renewal|decision|registration) on hold"
+        r"|pause (?:my|our) registration while (?:i|we) decide)\b",
+        r"\b(?:i|we) (?:won't|will not) decide (?:on [\w -]{1,40} |about [\w -]{1,40} )?until\b",
+        r"(?:^|(?<=[.!?;,])\s*)(?:please )?(?:give (?:me|us) until [\w -]{1,40} to decide"
+        r"|(?:call|contact) (?:me|us) [\w -]{1,40} for (?:a|our|my) decision)\b",
     )),
     (BuyingSignal.POSITIVE_INTEREST, (
         r"\b(?:i (?:really )?like (?:it|the course|the software|the product|the idea|this)|i(?:\s+am|'m) interested|(?:it|this|that) sounds (?:great|good|useful|interesting)|(?:it|this|that) looks (?:great|good|useful|interesting))\b",
@@ -73,7 +83,7 @@ def _first_match(
         for match in re.finditer(pattern, searchable, flags=re.IGNORECASE):
             if any(match.start() < end and match.end() > start for start, end in ignored_spans):
                 continue
-            return text[match.start():match.end()]
+            return text[match.start():match.end()].strip()
     return None
 
 
