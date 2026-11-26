@@ -108,7 +108,7 @@ def metrics(expected: list[str], predicted: list[str]) -> dict:
     }
 
 
-def run(review_path: Path | None = None) -> dict:
+def run(review_path: Path | None = None, *, review_data: bytes | None = None) -> dict:
     benchmarks = {path.stem: load_cases(path) for path in BENCHMARKS}
     reserved = {text_key(case.text) for cases in benchmarks.values() for case in cases}
     rows = [Example.model_validate_json(line) for line in CORPUS.read_text().splitlines()]
@@ -121,12 +121,13 @@ def run(review_path: Path | None = None) -> dict:
 
     hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in [CORPUS, *BENCHMARKS]}
     if review_path is not None:
-        data = review_path.read_bytes()
-        review = load_review(data, reserved | {text_key(row.text) for row in rows})
+        review_data = review_path.read_bytes()
+    if review_data is not None:
+        review = load_review(review_data, reserved | {text_key(row.text) for row in rows})
         datasets["external_review"] = [
             (TurnInput(speaker=row.speaker, text=row.text), row.buying_signal) for row in review
         ]
-        hashes["external_review"] = hashlib.sha256(data).hexdigest()
+        hashes["external_review"] = hashlib.sha256(review_data).hexdigest()
 
     scores = {}
     for name, examples in datasets.items():

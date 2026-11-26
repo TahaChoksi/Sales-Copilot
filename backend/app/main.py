@@ -11,6 +11,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, status
 from pydantic import ValidationError
 
+from app.workspace import router as workspace_router, assets
 from app.schemas import (
     AnalyseInput, AnalysisResult, CreateSession, ErrorEvent,
     ProcessedTurn, SessionView, TurnInput,
@@ -26,6 +27,8 @@ def create_app(transcriber: Transcriber | None = None) -> FastAPI:
         version="0.1.0",
         description="Local text coaching with optional local audio transcription. Not production-ready.",
     )
+    app.include_router(workspace_router)
+    app.mount("/workspace/assets", assets, name="workspace-assets")
     store = SessionStore()
     model_path = os.environ.get("SALES_COPILOT_SPEECH_MODEL")
     if transcriber is None and model_path:

@@ -214,6 +214,7 @@ form.addEventListener("submit", (event) => {
       if (!sessionId) {
         const session = await post("/api/v1/sessions", {product: {name: $<HTMLInputElement>("product").value, facts}});
         sessionId = session.session_id as string;
+        $<HTMLAnchorElement>("workspace-link").href = API + "/?session=" + encodeURIComponent(sessionId);
       }
       const role = $<HTMLSelectElement>("remote-role").value as Speaker | "";
       await connectSource(tabStream, role || null, "Meeting tab", playback);
