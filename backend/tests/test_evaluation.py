@@ -141,7 +141,7 @@ def test_cli_writes_reproducible_report_without_transcript_text(tmp_path, monkey
     assert output.read_bytes() == first
     report = json.loads(first)
     assert report["dataset_sha256"] == hashlib.sha256(dataset.read_bytes()).hexdigest()
-    assert report["predictor"] == "rules-v0.1"
+    assert report["predictor"] == "rules-v0.2"
     assert "detection.py" in report["source_sha256"]
     assert "It's too expensive" not in first.decode()
 

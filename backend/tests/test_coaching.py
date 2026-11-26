@@ -136,3 +136,22 @@ def test_security_concern_and_integration_mismatch_get_relevant_software_facts()
         speaker="customer", text="It doesn't integrate with our CRM.",
     ), product)
     assert fit.recommendation.supporting_facts == [product.facts[2]]
+
+
+@pytest.mark.parametrize(("text", "signal", "action"), [
+    ("I'm not sure yet.", "neutral", None),
+    ("I'm not sure yet. Is there a monthly price?", "information_request", "answer_using_approved_fact"),
+    ("I'm not sure yet who else is coming, but please enroll me.", "purchase_intent", "clarify_next_step"),
+    ("I need more time to decide.", "deferral", "clarify_hesitation"),
+    ("Please give us until Monday to decide.", "deferral", "clarify_hesitation"),
+    ("We will not decide until the board meets.", "deferral", "clarify_hesitation"),
+    ("Don't hold off on the purchase.", "neutral", None),
+    ("Please register me if the lab is included.", "conditional_interest", "explore_condition"),
+    ('The guide says "please register me".', "neutral", None),
+])
+def test_decision_timing_coaching(text, signal, action):
+    product = ProductContext(name="Demo", facts=["The monthly price is $20."])
+    result = analyse_turn(TurnInput(speaker="customer", text=text), product)
+    assert result.buying_signal == signal
+    assert (result.recommendation.action if result.recommendation else None) == action
+    assert all(fragment in text for fragment in result.evidence)

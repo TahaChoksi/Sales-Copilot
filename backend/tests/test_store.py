@@ -63,3 +63,47 @@ def test_missing_session_operations(operation):
         args.append(TurnInput(speaker="customer", text="Hello"))
     with pytest.raises(MissingSession):
         getattr(store, operation)(*args)
+
+
+def test_state_links_explicit_goal_question_answer_and_resolution_to_turns():
+    store = SessionStore()
+    session = store.create(CreateSession(product={"name": "Demo"}))
+
+    def say(speaker, text):
+        return store.add_turn(session.session_id, TurnInput(speaker=speaker, text=text)).turn_id
+
+    goal = say("customer", "My goal is to reduce setup time.")
+    concern = say("customer", "It's too expensive.")
+    question = say("customer", "Do you offer monthly billing?")
+    answer = say("salesperson", "Yes, monthly billing is available.")
+    assert store.read(session.session_id).state.answered_questions == []
+    confirmation = say("customer", "That answers my question.")
+    say("salesperson", "Price is no longer a concern.")
+    say("customer", "If price is no longer a concern, could we proceed?")
+    assert store.read(session.session_id).state.resolved_concerns == []
+    resolution = say("customer", "Price is no longer a concern.")
+    state = store.read(session.session_id).state
+    assert state.goal_turn_ids == [goal]
+    assert state.answered_questions[0].model_dump() == dict(
+        question_turn_id=question, answer_turn_id=answer, confirmation_turn_id=confirmation)
+    assert state.resolved_concerns[0].model_dump() == dict(
+        objection="price", concern_turn_id=concern, resolution_turn_id=resolution)
+    say("customer", "It's too expensive.")
+    reopened = store.end(session.session_id).state
+    assert reopened.observed_objections == ["price"]
+    assert reopened.resolved_concerns == []
+
+
+def test_state_ignores_ambiguous_or_unattributed_confirmations():
+    store = SessionStore()
+    session = store.create(CreateSession(product={"name": "Demo"}))
+    for speaker, text in [
+        ("salesperson", "My goal is to close today."),
+        ("customer", "Price is no longer a concern."),
+        ("customer", "Is it recorded? Can we download it?"),
+        ("salesperson", "Yes."),
+        ("customer", "That answers my question."),
+    ]:
+        store.add_turn(session.session_id, TurnInput(speaker=speaker, text=text))
+    state = store.read(session.session_id).state
+    assert state.goal_turn_ids == state.answered_questions == state.resolved_concerns == []

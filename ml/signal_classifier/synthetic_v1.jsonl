@@ -1,0 +1,56 @@
+{"family": "caption_workshop", "split": "train", "domain": "course", "text": "The captioning workshop is off our list. We won't be attending.", "buying_signal": "refusal"}
+{"family": "caption_workshop", "split": "train", "domain": "course", "text": "If practice footage comes with the workshop, count me in.", "buying_signal": "conditional_interest"}
+{"family": "caption_workshop", "split": "train", "domain": "course", "text": "Put my name on the paid roster for captioning.", "buying_signal": "purchase_intent"}
+{"family": "caption_workshop", "split": "train", "domain": "course", "text": "I need another week before choosing the workshop.", "buying_signal": "deferral"}
+{"family": "caption_workshop", "split": "train", "domain": "course", "text": "The captioning exercise sounds genuinely useful.", "buying_signal": "positive_interest"}
+{"family": "caption_workshop", "split": "train", "domain": "course", "text": "Who marks the captions we hand in?", "buying_signal": "information_request"}
+{"family": "caption_workshop", "split": "train", "domain": "course", "text": "I edit subtitles for a local cinema.", "buying_signal": "neutral"}
+{"family": "equipment_checkout", "split": "train", "domain": "software", "text": "We've decided against the equipment checkout service.", "buying_signal": "refusal"}
+{"family": "equipment_checkout", "split": "train", "domain": "software", "text": "We'll take the license provided our barcode guns work with it.", "buying_signal": "conditional_interest"}
+{"family": "equipment_checkout", "split": "train", "domain": "software", "text": "Go ahead and invoice our lab for the checkout license.", "buying_signal": "purchase_intent"}
+{"family": "equipment_checkout", "split": "train", "domain": "software", "text": "Let's leave the license decision until after inventory.", "buying_signal": "deferral"}
+{"family": "equipment_checkout", "split": "train", "domain": "software", "text": "I like the way the scanner catches missing cases.", "buying_signal": "positive_interest"}
+{"family": "equipment_checkout", "split": "train", "domain": "software", "text": "Can the checkout station operate without Wi-Fi?", "buying_signal": "information_request"}
+{"family": "equipment_checkout", "split": "train", "domain": "software", "text": "There are two storerooms on our campus.", "buying_signal": "neutral"}
+{"family": "bread_lab", "split": "train", "domain": "course", "text": "No, I won't take a place in the bread lab.", "buying_signal": "refusal"}
+{"family": "bread_lab", "split": "train", "domain": "course", "text": "I'd join the bread lab if there is a dairy-free bench.", "buying_signal": "conditional_interest"}
+{"family": "bread_lab", "split": "train", "domain": "course", "text": "Book me a place in the bread lab and send the bill.", "buying_signal": "purchase_intent"}
+{"family": "bread_lab", "split": "train", "domain": "course", "text": "Ask me again after my kitchen shift ends. I'll decide then.", "buying_signal": "deferral"}
+{"family": "bread_lab", "split": "train", "domain": "course", "text": "The dough shaping session looks excellent.", "buying_signal": "positive_interest"}
+{"family": "bread_lab", "split": "train", "domain": "course", "text": "What equipment should I bring to the bakery?", "buying_signal": "information_request"}
+{"family": "bread_lab", "split": "train", "domain": "course", "text": "My oven at home runs on gas.", "buying_signal": "neutral"}
+{"family": "volunteer_roster", "split": "train", "domain": "software", "text": "Please close the quote. We aren't buying this roster tool.", "buying_signal": "refusal"}
+{"family": "volunteer_roster", "split": "train", "domain": "software", "text": "I'll order the roster tool if volunteers can swap shifts.", "buying_signal": "conditional_interest"}
+{"family": "volunteer_roster", "split": "train", "domain": "software", "text": "I've signed off on the roster tool. Send the order form.", "buying_signal": "purchase_intent"}
+{"family": "volunteer_roster", "split": "train", "domain": "software", "text": "We want to put the roster decision off for a fortnight.", "buying_signal": "deferral"}
+{"family": "volunteer_roster", "split": "train", "domain": "software", "text": "The shift swap view really appeals to me.", "buying_signal": "positive_interest"}
+{"family": "volunteer_roster", "split": "train", "domain": "software", "text": "How does a coordinator approve a shift swap?", "buying_signal": "information_request"}
+{"family": "volunteer_roster", "split": "train", "domain": "software", "text": "Our volunteers rotate between three sites.", "buying_signal": "neutral"}
+{"family": "ceramics_studio", "split": "train", "domain": "course", "text": "Take me off the list. I won't enrol in ceramics.", "buying_signal": "refusal"}
+{"family": "ceramics_studio", "split": "train", "domain": "course", "text": "If the studio has an accessible wheel I'll enrol.", "buying_signal": "conditional_interest"}
+{"family": "ceramics_studio", "split": "train", "domain": "course", "text": "I'll take the last place. Where should I send the deposit?", "buying_signal": "purchase_intent"}
+{"family": "ceramics_studio", "split": "train", "domain": "course", "text": "I'll make up my mind after I visit the studio.", "buying_signal": "deferral"}
+{"family": "ceramics_studio", "split": "train", "domain": "course", "text": "I'd enjoy the glazing demonstration.", "buying_signal": "positive_interest"}
+{"family": "ceramics_studio", "split": "train", "domain": "course", "text": "Does the studio supply clay for the first session?", "buying_signal": "information_request"}
+{"family": "ceramics_studio", "split": "train", "domain": "course", "text": "My sister fires stoneware at home.", "buying_signal": "neutral"}
+{"family": "fleet_service", "split": "train", "domain": "software", "text": "We're passing on the fleet service. Close the order.", "buying_signal": "refusal"}
+{"family": "fleet_service", "split": "train", "domain": "software", "text": "We'd buy the fleet service if our drivers can log mileage offline.", "buying_signal": "conditional_interest"}
+{"family": "fleet_service", "split": "train", "domain": "software", "text": "Please issue the order for fifteen driver accounts.", "buying_signal": "purchase_intent"}
+{"family": "fleet_service", "split": "train", "domain": "software", "text": "Could we postpone the fleet decision until the director returns?", "buying_signal": "deferral"}
+{"family": "fleet_service", "split": "train", "domain": "software", "text": "That maintenance calendar would be helpful.", "buying_signal": "positive_interest"}
+{"family": "fleet_service", "split": "train", "domain": "software", "text": "Which vans can send odometer readings?", "buying_signal": "information_request"}
+{"family": "fleet_service", "split": "train", "domain": "software", "text": "The depot runs a mixed fleet of vehicles.", "buying_signal": "neutral"}
+{"family": "map_conservation", "split": "validation", "domain": "course", "text": "I've ruled out taking the map conservation class.", "buying_signal": "refusal"}
+{"family": "map_conservation", "split": "validation", "domain": "course", "text": "I'd reserve a seat if the class covers water damage.", "buying_signal": "conditional_interest"}
+{"family": "map_conservation", "split": "validation", "domain": "course", "text": "Reserve a paid seat for me at the conservation bench.", "buying_signal": "purchase_intent"}
+{"family": "map_conservation", "split": "validation", "domain": "course", "text": "Give me a few days to choose whether to attend.", "buying_signal": "deferral"}
+{"family": "map_conservation", "split": "validation", "domain": "course", "text": "Seeing the paper repair process sounds fascinating.", "buying_signal": "positive_interest"}
+{"family": "map_conservation", "split": "validation", "domain": "course", "text": "Are practice maps supplied for the repair exercise?", "buying_signal": "information_request"}
+{"family": "map_conservation", "split": "validation", "domain": "course", "text": "I catalog old maps at the archives.", "buying_signal": "neutral"}
+{"family": "studio_scheduling", "split": "validation", "domain": "software", "text": "We won't be signing a contract for the studio scheduler.", "buying_signal": "refusal"}
+{"family": "studio_scheduling", "split": "validation", "domain": "software", "text": "If tutors can reserve rooms themselves, we'll buy licenses.", "buying_signal": "conditional_interest"}
+{"family": "studio_scheduling", "split": "validation", "domain": "software", "text": "Please bill us for six scheduler seats.", "buying_signal": "purchase_intent"}
+{"family": "studio_scheduling", "split": "validation", "domain": "software", "text": "Can we wait for the room audit before deciding on licenses?", "buying_signal": "deferral"}
+{"family": "studio_scheduling", "split": "validation", "domain": "software", "text": "I like how this shows two bookings in the same room.", "buying_signal": "positive_interest"}
+{"family": "studio_scheduling", "split": "validation", "domain": "software", "text": "Where would a tutor see their room assignment?", "buying_signal": "information_request"}
+{"family": "studio_scheduling", "split": "validation", "domain": "software", "text": "Our building has four rehearsal rooms.", "buying_signal": "neutral"}

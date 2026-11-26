@@ -13,7 +13,7 @@ from typing import Callable, Literal, Protocol
 
 from pydantic import Field, field_validator, model_validator
 
-from app.schemas import BuyingSignal, Objection, TurnInput
+from app.schemas import CURRENT_ENGINE, BuyingSignal, Objection, TurnInput
 from app.store import analyse_turn
 
 
@@ -176,7 +176,7 @@ def main() -> None:
         parser.exit(2, "Could not load a valid labelled evaluation dataset.\n")
     report = evaluate(cases)
     report["dataset_sha256"] = hashlib.sha256(args.dataset.read_bytes()).hexdigest()
-    report["predictor"] = "rules-v0.1"
+    report["predictor"] = CURRENT_ENGINE
     report["source_sha256"] = {
         name: hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
         for name in ("detection.py", "coaching.py", "store.py", "schemas.py", "evaluation.py")

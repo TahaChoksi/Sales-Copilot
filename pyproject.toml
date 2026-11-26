@@ -14,6 +14,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+ml = ["scikit-learn==1.9.1"]
 speech = [
     "faster-whisper>=1.2,<2",
     "av>=11,<19",  # faster-whisper 1.2 uses the pre-19 decoder API.

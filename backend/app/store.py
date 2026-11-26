@@ -10,12 +10,13 @@ from datetime import datetime, timezone
 from threading import RLock
 from uuid import uuid4
 
+from app.state import conversation_state
 from app.coaching import recommend
 from app.detection import detect
 from app.speech import word_gaps
 from app.speech_schemas import AudioPause, TranscriptHistory, TranscriptRecord, TranscriptReview, TranscriptSegment
 from app.schemas import (
-    AnalysisResult, BuyingSignal, ConversationState, CreateSession, ProcessedTurn,
+    AnalysisResult, BuyingSignal, CreateSession, ProcessedTurn,
     ProductContext, SessionView, Speaker, TurnInput,
 )
 
@@ -45,19 +46,6 @@ class _Session:
     audio_pauses: list[AudioPause] = field(default_factory=list)
 
     def snapshot(self) -> SessionView:
-        # Minimal in-memory conversation state derived from confirmed turns.
-        # "observed" is deliberate: the app cannot yet tell whether objections
-        # have been resolved, and must not claim they are unresolved.
-        state = ConversationState()
-        for turn in self.turns:
-            if turn.speaker == Speaker.CUSTOMER:
-                state.last_customer_message = turn.text
-                state.last_customer_signal = turn.analysis.buying_signal
-                for objection in turn.analysis.objections:
-                    if objection not in state.observed_objections:
-                        state.observed_objections.append(objection)
-            else:
-                state.last_salesperson_message = turn.text
         # Callers own snapshots; nested models must not alias stored history.
         return SessionView(
             session_id=self.session_id,
@@ -65,7 +53,7 @@ class _Session:
             created_at=self.created_at,
             ended_at=self.ended_at,
             product=self.product,
-            state=state,
+            state=conversation_state(self.turns),
             total_turns=len(self.turns),
             turns=self.turns,
         ).model_copy(deep=True)
