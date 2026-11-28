@@ -1,6 +1,17 @@
 declare const chrome: {
   action: {onClicked: {addListener(callback: (tab: {id?: number; url?: string}) => void): void}};
+  storage: {session: {
+    get(key: string): Promise<Record<string, unknown>>;
+    set(values: Record<string, unknown>): Promise<void>;
+    remove(key: string): Promise<void>;
+  }};
+  sidePanel: {
+    setOptions(options: {tabId: number; path?: string; enabled: boolean}): Promise<void>;
+    open(options: {tabId: number}): Promise<void>;
+  };
   tabs: {
+    query(options: {url: string}): Promise<{id?: number; url?: string}[]>;
+    update(id: number, options: {active: boolean}): Promise<unknown>;
     create(options: {url: string}): Promise<unknown>;
     getCurrent(): Promise<{id?: number}>;
   };

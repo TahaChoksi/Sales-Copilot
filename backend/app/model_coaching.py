@@ -2,7 +2,7 @@
 import json
 import os
 import sqlite3
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -97,17 +97,54 @@ def sentiment(text):
         return {"status": "unavailable"}
 
 
+@contextmanager
+def examples_db():
+    path = os.getenv("SALES_COPILOT_EXAMPLES_DB")
+    if not path:
+        raise HTTPException(503, "Set SALES_COPILOT_EXAMPLES_DB to enable local training contributions")
+    try:
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("CREATE TABLE IF NOT EXISTS examples (id TEXT PRIMARY KEY, payload TEXT, saved_at TEXT)")
+            yield db
+    except sqlite3.Error:
+        raise HTTPException(503, "Check the configured examples database path and access permissions.") from None
+
+
+def examples_router():
+    router = APIRouter(prefix="/api/v2/examples")
+
+    @router.get("")
+    def saved_examples():
+        with examples_db() as db:
+            return [{"saved_at": date, "example": json.loads(payload)} for payload, date in
+                    db.execute("SELECT payload, saved_at FROM examples ORDER BY saved_at DESC")]
+
+    @router.delete("/{example_id}")
+    def withdraw_example(example_id: UUID):
+        with examples_db() as db:
+            deleted = db.execute("DELETE FROM examples WHERE id=?", (str(example_id),))
+            if not deleted.rowcount:
+                raise HTTPException(404, "Example is no longer in this database")
+        return {"withdrawn": str(example_id)}
+
+    return router
+
+
 def model_router(store: SessionStore):
     router = APIRouter(prefix="/api/v2/sessions")
 
-    generated: dict[tuple[str, str, str], Advice] = {}
+    generated: dict[tuple[str, str, tuple[str, ...]], Advice] = {}
     lock = Lock()
 
     def session_for(session_id):
         try:
-            return store.read(session_id)
+            return store.read_speaking_order(session_id)
         except MissingSession:
             raise HTTPException(404, "Session not found") from None
+
+    @router.get("/{session_id}")
+    def conversation(session_id: str):
+        return session_for(session_id)
 
     @router.post("/{session_id}/analysis")
     def analyze(session_id: str, request: Analyze):
@@ -125,7 +162,7 @@ def model_router(store: SessionStore):
         model = os.getenv("SALES_COPILOT_LLM_MODEL")
         if not model:
             raise HTTPException(503, "Set SALES_COPILOT_LLM_MODEL to an installed Ollama model")
-        key = (session_id, target.turn_id, model)
+        key = (session_id, model, tuple(t.turn_id for t in turns))
         customers = {t.turn_id: t.text for t in turns if t.speaker == Speaker.CUSTOMER}
         with lock:
             advice = generated.get(key)
@@ -154,12 +191,9 @@ def model_router(store: SessionStore):
         session = session_for(session_id)
         if not any(t.turn_id == str(example.turn_id) and t.speaker == Speaker.CUSTOMER for t in session.turns):
             raise HTTPException(404, "Reviewed customer turn not found")
-        path = os.getenv("SALES_COPILOT_EXAMPLES_DB")
-        if not path:
-            raise HTTPException(503, "Set SALES_COPILOT_EXAMPLES_DB to enable local training contributions")
-        payload = json.dumps({"session_id": session_id, "model": os.getenv("SALES_COPILOT_LLM_MODEL"), **example.model_dump(mode="json")})
-        with closing(sqlite3.connect(path)) as db, db:
-            db.execute("CREATE TABLE IF NOT EXISTS examples (id TEXT PRIMARY KEY, payload TEXT, saved_at TEXT)")
+        payload = json.dumps({"session_id": session_id, "model": os.getenv("SALES_COPILOT_LLM_MODEL"),
+                              **example.model_dump(mode="json")})
+        with examples_db() as db:
             key = str(example.example_id)
             db.execute("INSERT OR IGNORE INTO examples VALUES (?, ?, ?)",
                        (key, payload, datetime.now(timezone.utc).isoformat()))

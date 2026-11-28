@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {test} from 'node:test';
+import vm from 'node:vm';
+
+test('Meet panel preserves edits during polling and coaches only the confirmed turn', async () => {
+  const elements = new Map();
+  function el(id) {
+    if (!elements.has(id)) elements.set(id, {
+      children: [], replaceChildren() {this.children = [];}, append(item) {this.children.push(item);},
+    });
+    return elements.get(id);
+  }
+  const input = {source_id: 'mic', segment_id: '1', is_final: true, text: 'Try it', speaker: null};
+  let turn, poll;
+  const context = vm.createContext({
+    URLSearchParams, AbortSignal, location: {search: '?session=demo'},
+    document: {getElementById: el, querySelectorAll: () => [], createElement: () => ({})},
+    window: {setInterval(fn) {poll = fn;}},
+    fetch: async (url, options) => {
+      let result;
+      if (url.endsWith('/transcripts')) result = {segments: [{segment: input, turn}]};
+      else if (url.endsWith('/transcripts/review')) {
+        const data = JSON.parse(options.body);
+        assert.equal(data.text, 'Can I try it?');
+        turn = {turn_id: 'customer-turn', text: data.text, speaker: data.speaker};
+        result = {turn};
+      } else if (url.endsWith('/analysis')) {
+        assert.equal(JSON.parse(options.body).turn_id, turn.turn_id);
+        result = {advice: {suggested_reply: 'What would you like to try?', findings: [{quote: turn.text}]}};
+      } else result = {status: 'active', turns: turn ? [turn] : []};
+      return {ok: true, json: async () => result};
+    },
+  });
+  const script = readFileSync(new URL('../build/panel.js', import.meta.url), 'utf8');
+  vm.runInContext(script.replace(/^export \{\};?$/m, ''), context);
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  await settle();
+  assert.equal(el('edit').value, 'Try it');
+  el('edit').value = 'Can I try it?';
+  el('speaker').value = 'customer';
+  poll();
+  await settle();
+  assert.equal(el('edit').value, 'Can I try it?');
+  el('review-form').onsubmit({preventDefault() {}});
+  await settle();
+  assert.equal(el('review').hidden, true);
+  assert.equal(el('reply').textContent, 'What would you like to try?');
+  assert.equal(el('quotes').children[0].textContent, 'Can I try it?');
+});
