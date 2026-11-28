@@ -27,7 +27,7 @@ def test_model_context_citations_and_customer_gate(conversation, monkeypatch):
     monkeypatch.setenv("SALES_COPILOT_LLM_MODEL", "fixture")
     monkeypatch.delenv("SALES_COPILOT_SENTIMENT_MODEL", raising=False)
     evidence = {"kind": "goal", "observation": "Wants a trial.", "turn_id": customer, "quote": "a trial"}
-    def generate(model, context):
+    def generate(endpoint, model, context):
         assert model.startswith("fixture")
         assert [t["turn_id"] for t in context["turns"]] == [seller, customer]
         return model_coaching.Advice(findings=[evidence], suggested_reply="What would you like to try?")
@@ -152,7 +152,7 @@ def test_model_context_uses_capture_clock_and_refreshes_after_late_review(monkey
     monkeypatch.setattr(store_module, "datetime", Clock)
     monkeypatch.setenv("SALES_COPILOT_LLM_MODEL", "fixture")
     contexts = []
-    def generate(model, context):
+    def generate(endpoint, model, context):
         contexts.append([t["text"] for t in context["turns"]])
         return model_coaching.Advice(findings=[], suggested_reply=None)
     monkeypatch.setattr(model_coaching, "generate", generate)
@@ -213,3 +213,56 @@ def test_saved_contribution_can_be_inspected_and_withdrawn_after_restart(convers
     assert rows[0]["example"]["excerpt"] == "Edited quote"
     assert restarted.delete(url + "/" + example["example_id"]).is_success
     assert restarted.get(url).json() == []
+
+
+@pytest.mark.parametrize("base,root,cloud", [
+    (None, "http://127.0.0.1:11434/api", False),
+    ("https://inference.example/team/api/", "https://inference.example/team/api", False),
+    ("https://ollama.com", "https://ollama.com/api", True),
+])
+def test_readiness_and_analysis_share_ollama_endpoint(conversation, monkeypatch, base, root, cloud):
+    from io import BytesIO
+    from app import ollama
+
+    client, session, (_, target, _) = conversation
+    monkeypatch.setenv("SALES_COPILOT_LLM_MODEL", "demo")
+    if base:
+        monkeypatch.setenv("SALES_COPILOT_OLLAMA_BASE_URL", base)
+        monkeypatch.setenv("OLLAMA_API_KEY", "test-only")
+    else:
+        monkeypatch.delenv("SALES_COPILOT_OLLAMA_BASE_URL", raising=False)
+        monkeypatch.delenv("OLLAMA_API_KEY", raising=False)
+    urls = []
+
+    class Transport:
+        def open(self, req, timeout):
+            urls.append(req.full_url)
+            assert req.get_header("Authorization") == ("Bearer test-only" if base else None)
+            if req.get_method() == "GET":
+                return BytesIO(b'{"models":[{"name":"demo:latest"}]}')
+            body = json.loads(req.data)
+            assert body["stream"] is False
+            if cloud:
+                assert "format" not in body
+                assert "suggested_reply" in body["messages"][0]["content"]
+            else:
+                assert body["format"] == model_coaching.Advice.model_json_schema()
+            content = {"findings": [{"kind": "goal", "observation": "Wants trial",
+                                     "turn_id": target, "quote": "a trial"}], "suggested_reply": "Which features?"}
+            return BytesIO(json.dumps({"message": {"content": json.dumps(content)}}).encode())
+
+    monkeypatch.setattr(ollama, "build_opener", lambda handler: Transport())
+    assert client.get("/api/v2/capture/readiness", params={"provider": "scribe", "extension_origin": "demo"}).json()["warnings"] == []
+    response = client.post(f"/api/v2/sessions/{session}/analysis", json={"turn_id": target})
+    assert response.json()["advice"]["suggested_reply"] == "Which features?"
+    assert urls == [root + "/tags", root + "/chat"]
+
+
+def test_cloud_missing_key_reports_configuration_error(conversation, monkeypatch):
+    client, session, (_, target, _) = conversation
+    monkeypatch.setenv("SALES_COPILOT_OLLAMA_BASE_URL", "https://ollama.com/api")
+    monkeypatch.setenv("SALES_COPILOT_LLM_MODEL", "demo")
+    monkeypatch.delenv("OLLAMA_API_KEY", raising=False)
+    result = client.post(f"/api/v2/sessions/{session}/analysis", json={"turn_id": target})
+    assert result.status_code == 503
+    assert "OLLAMA_API_KEY" in result.json()["detail"]

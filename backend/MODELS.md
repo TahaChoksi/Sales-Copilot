@@ -4,7 +4,21 @@ Run the API on the loopback address. The server keeps sessions, reviewed turns, 
 
 ## Coaching
 
-Install and run Ollama locally, pull a chat model that supports structured output, and set the model name before starting the workspace. For example, with Ollama running and the project's Python environment installed:
+FastAPI uses the native Ollama API. Set `SALES_COPILOT_OLLAMA_BASE_URL` to the server address or its API base. FastAPI calls `GET /api/tags` for readiness and `POST /api/chat` for coaching. Configuration belongs in the backend environment. The extension continues to connect to FastAPI on loopback.
+
+For direct Ollama Cloud access, run the following in Bash in the project directory:
+
+```bash
+export SALES_COPILOT_OLLAMA_BASE_URL=https://ollama.com/api
+export SALES_COPILOT_LLM_MODEL=gemma4:31b
+read -rsp "Ollama API key: " OLLAMA_API_KEY; echo
+export OLLAMA_API_KEY
+./start-workspace.sh
+```
+
+Select a model available to your account. For a shared self-hosted Ollama server, set the base URL to its address and use its model name. Set the backend bearer key if that server requires authentication. Reviewed text and product facts are sent to the chosen server. For direct cloud inference the coach asks for JSON in the prompt and validates the response and cited evidence locally. Self-hosted models use the schema in Ollama’s native format parameter. [Ollama API](https://docs.ollama.com/api/introduction) · [Structured outputs](https://docs.ollama.com/capabilities/structured-outputs)
+
+For the default local endpoint, leave the base URL unset. Install and run Ollama locally, pull a chat model that supports structured output, and set the model name before starting the workspace. For example, with Ollama running and the project's Python environment installed:
 
 ```sh
 ollama pull qwen2.5:7b
@@ -12,7 +26,7 @@ export SALES_COPILOT_LLM_MODEL=qwen2.5:7b
 ./start-workspace.sh
 ```
 
-Open <http://127.0.0.1:8000/>. Start a session with checked product facts. Add a salesperson turn and a customer turn, then select **Analyze turn**. The server sends the selected customer turn and up to eleven preceding turns ordered by the estimated time each turn finished to Ollama on port 11434. It verifies that each cited quote occurs in the cited customer turn. A person still needs to judge whether a finding or suggested reply is supported. Both audio providers anchor each source at the arrival of its first PCM frame on the local server. Later segments use that source’s elapsed media time, including after capture restarts with a new source ID. Typed turns and transcripts without a capture clock use entry time. Transport delay limits accuracy for nearly simultaneous turns. Reviewing an earlier segment updates the context on the next analysis.
+Open <http://127.0.0.1:8000/>. Start a session with checked product facts. Add a salesperson turn and a customer turn, then select **Analyze turn**. The server sends the selected customer turn and up to eleven preceding turns ordered by the estimated time each turn finished to the configured Ollama endpoint. It verifies that each cited quote occurs in the cited customer turn. A person still needs to judge whether a finding or suggested reply is supported. Both audio providers anchor each source at the arrival of its first PCM frame on the local server. Later segments use that source’s elapsed media time, including after capture restarts with a new source ID. Typed turns and transcripts without a capture clock use entry time. Transport delay limits accuracy for nearly simultaneous turns. Reviewing an earlier segment updates the context on the next analysis.
 
 ## Scribe capture
 
