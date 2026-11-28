@@ -30,6 +30,7 @@ class TranscriptSegment(StrictModel):
     text: str = Field(min_length=1, max_length=2000)
     start_ms: int = Field(ge=0, strict=True)
     end_ms: int = Field(ge=0, strict=True)
+    redacted_text: str | None = Field(default=None, max_length=4000)
     words: list[TimedWord] = Field(default_factory=list, max_length=500)
 
     @field_validator("source_id", "segment_id", "text")

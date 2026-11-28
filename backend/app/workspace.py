@@ -25,6 +25,12 @@ class ReviewBatch(BaseModel):
 
 
 @router.get("/", include_in_schema=False)
+@router.get("/coach", include_in_schema=False)
+def model_workspace():
+    return FileResponse(UI / "coach.html")
+
+
+@router.get("/baseline", include_in_schema=False)
 def workspace():
     return FileResponse(UI / "index.html")
 

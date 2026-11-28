@@ -1,5 +1,8 @@
 # AI Sales Copilot — FastAPI MVP v0.1
 
+The default workspace now supports model-based coaching. See the [model setup and API](MODELS.md) for Scribe, Ollama, sentiment, and opt-in feedback.
+
+
 A **local text-based backend MVP** for a future real-time sales coach. It analyses simulated text turns for buyer signals and objections, recommends a next action when appropriate, and stores a session history in memory.
 
 **Scope:** The default backend processes text with hand-written sales rules. An

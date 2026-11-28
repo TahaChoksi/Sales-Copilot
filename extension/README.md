@@ -4,7 +4,9 @@ User-started, English-first audio capture for the local Sales Copilot backend.
 It captures the selected meeting tab and optionally the salesperson's microphone;
 it does not capture video frames or identify individual remote participants.
 
-See [backend/VOICE.md](../backend/VOICE.md) for installation, the exact extension
+For the default ElevenLabs workflow, follow the [model setup](../backend/MODELS.md). Audio is forwarded to ElevenLabs by the local backend after participant agreement.
+
+For the local Whisper workflow, see [backend/VOICE.md](../backend/VOICE.md) for installation, the exact extension
 Origin configuration, controls, privacy boundaries and verification limitations.
 
 ```bash
