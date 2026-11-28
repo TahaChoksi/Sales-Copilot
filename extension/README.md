@@ -17,6 +17,4 @@ npm test --prefix extension
 
 Run commands from the repository root. Load `extension/` as an unpacked Chrome
 extension after building. Source is under `src/`; generated `build/` and
-`node_modules/` are ignored. The manifest requests only `activeTab`, `tabCapture`
-and access to `http://127.0.0.1:8000/*`. There are no content scripts, cloud
-endpoints, browser-storage persistence or frontend runtime dependencies.
+`node_modules/` are ignored. The manifest requests `activeTab`, `tabCapture`, `sidePanel`, `storage`, and access to the loopback backend. Chrome session storage holds the active session ID keyed by Meet tab and meeting path. Transcript text stays out of extension storage. The compact side panel is scoped to the selected Meet tab.

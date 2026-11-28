@@ -111,6 +111,8 @@ def speech_router(store: SessionStore, transcriber: Transcriber | None, extensio
                         await websocket.send_json({"type": "error", "code": "invalid_audio_frame"})
                         await websocket.close(code=1008)
                         return
+                    if buffer.time_ms == 0:
+                        store.first_audio_frame(session_id, start.source_id)
                     await publish(*buffer.feed(pcm))
                     await websocket.send_json({"type": "audio_ack", "received_ms": buffer.time_ms})
                 else:

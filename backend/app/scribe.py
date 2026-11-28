@@ -12,6 +12,17 @@ from app.speech_schemas import AudioStart, TimedWord, TranscriptSegment
 from app.store import ClosedSession, MissingSession, SessionStore, TranscriptConflict
 
 
+class ScribeError(Exception):
+    """An actionable provider error code, with no provider text or audio data."""
+
+
+def check_provider_event(event):
+    kind = event.get("message_type")
+    if kind in {"auth_error", "quota_exceeded", "rate_limited", "unaccepted_terms",
+                "session_time_limit_exceeded"}:
+        raise ScribeError(kind)
+
+
 def connect_scribe(url, key):
     from websockets.asyncio.client import connect
     return connect(url, additional_headers={"xi-api-key": key}, open_timeout=8)
@@ -39,10 +50,15 @@ async def stream_scribe(socket: WebSocket, session_id: str, store: SessionStore,
             params["keyterms"] = terms
         url = "wss://api.elevenlabs.io/v1/speech-to-text/realtime?" + urlencode(params, doseq=True)
         async with connect_scribe(url, key) as upstream:
-            if json.loads(await asyncio.wait_for(upstream.recv(), 8)).get("message_type") != "session_started":
+            first = json.loads(await asyncio.wait_for(upstream.recv(), 8))
+            check_provider_event(first)
+            if first.get("message_type") != "session_started":
                 raise ValueError("Scribe rejected session")
             await socket.send_json({"type": "audio_ready", "frame_bytes": FRAME_BYTES, "sample_rate": 16000})
             await relay(socket, upstream, session_id, store, start)
+    except ScribeError as exc:
+        await socket.send_json({"type": "error", "code": "scribe_" + str(exc)})
+        await socket.close(code=1011)
     except WebSocketDisconnect:
         return
     except (ValueError, MissingSession, ClosedSession, TranscriptConflict):
@@ -86,6 +102,8 @@ async def relay(socket, upstream, session_id, store, start):
                 await socket.send_json({"type": "audio_stopped", "received_ms": buffer.time_ms})
                 await socket.close()
                 return
+            if buffer.time_ms == 0:
+                store.first_audio_frame(session_id, start.source_id)
             window, _ = buffer.feed(pcm)
             await send_audio(pcm, window is not None or buffer.time_ms - interval_start >= 20000)
             await socket.send_json({"type": "audio_ack", "received_ms": buffer.time_ms})
@@ -96,6 +114,7 @@ async def relay(socket, upstream, session_id, store, start):
         timed = redaction = None
         while True:
             event = json.loads(await upstream.recv())
+            check_provider_event(event)
             kind = event.get("message_type")
             store.check_active(session_id)
             if kind == "partial_transcript":

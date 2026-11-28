@@ -130,3 +130,86 @@ def test_scribe_requires_consent_before_contacting_provider(conversation, monkey
     with client.websocket_connect(f"/api/v2/sessions/{session}/scribe") as ws:
         ws.send_json({"type": "start", "source_id": "tab", "consent_confirmed": False})
         assert ws.receive_json()["type"] == "error"
+
+
+def test_model_context_uses_capture_clock_and_refreshes_after_late_review(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app import store as store_module
+    from app.speech_schemas import TranscriptSegment
+
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now
+
+    class Transcriber:
+        def transcribe(self, window, source_id, segment_id, speaker, enable_coaching):
+            return TranscriptSegment(source_id=source_id, segment_id=segment_id, speaker=speaker,
+                                     text=source_id, is_final=True, start_ms=0, end_ms=100)
+
+    monkeypatch.setattr(store_module, "datetime", Clock)
+    monkeypatch.setenv("SALES_COPILOT_LLM_MODEL", "fixture")
+    contexts = []
+    def generate(model, context):
+        contexts.append([t["text"] for t in context["turns"]])
+        return model_coaching.Advice(findings=[], suggested_reply=None)
+    monkeypatch.setattr(model_coaching, "generate", generate)
+    client = TestClient(create_app(Transcriber()))
+    session = client.post("/api/v1/sessions", json={"product": {"name": "Demo"}}).json()["session_id"]
+    path = "/api/v1/sessions/" + session
+    for source in ("opening", "question", "answer"):
+        now += timedelta(seconds=10)
+        with client.websocket_connect(path + "/audio") as ws:
+            ws.send_json({"type": "start", "source_id": source, "consent_confirmed": True})
+            assert ws.receive_json()["type"] == "audio_ready"
+            ws.send_bytes(b"\x20\x20" * (FRAME_BYTES // 2))
+            assert ws.receive_json()["type"] == "audio_ack"
+            ws.send_json({"type": "stop"})
+            assert ws.receive_json()["type"] == "transcript_processed"
+            assert ws.receive_json()["type"] == "audio_stopped"
+
+    def review(source, role):
+        result = client.post(path + "/transcripts/review", json=dict(source_id=source, segment_id="audio-1",
+                                                                      text=source, speaker=role))
+        return result.json()["turn"]["turn_id"]
+    review("answer", "salesperson")
+    target = review("question", "customer")
+    url = "/api/v2/sessions/" + session
+    assert client.post(url + "/analysis", json={"turn_id": target}).is_success
+    review("opening", "salesperson")
+    assert client.post(url + "/analysis", json={"turn_id": target}).is_success
+    assert contexts == [["question"], ["opening", "question"]]
+    assert [t["text"] for t in client.get(url).json()["turns"]] == ["opening", "question", "answer"]
+
+
+def test_capture_readiness_separates_blockers_from_optional_coaching(monkeypatch):
+    monkeypatch.setenv("SALES_COPILOT_EXTENSION_ORIGIN", "chrome-extension://demo")
+    monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
+    monkeypatch.delenv("SALES_COPILOT_LLM_MODEL", raising=False)
+    client = TestClient(create_app())
+    url = "/api/v2/capture/readiness?provider=scribe&extension_origin=chrome-extension://demo"
+    result = client.get(url).json()
+    assert len(result["blockers"]) == 1 and "ELEVENLABS_API_KEY" in result["blockers"][0]
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "fictional-key")
+    result = client.get(url).json()
+    assert result["blockers"] == [] and result["warnings"]
+    assert "fictional-key" not in str(result)
+    assert client.get(url.replace("demo", "different")).json()["blockers"]
+
+
+def test_saved_contribution_can_be_inspected_and_withdrawn_after_restart(conversation, monkeypatch, tmp_path):
+    client, session, (_, customer, _) = conversation
+    monkeypatch.setenv("SALES_COPILOT_EXAMPLES_DB", str(tmp_path / "feedback.sqlite"))
+    example = dict(example_id=str(uuid4()), turn_id=customer, excerpt="Edited quote",
+                   original_suggestion="Edited reply", correction="Ask a question", use_case="Demo",
+                   training_consent=True)
+    assert client.post(f"/api/v2/sessions/{session}/examples", json=example).is_success
+    restarted = TestClient(create_app())
+    url = "/api/v2/examples"
+    rows = restarted.get(url).json()
+    assert len(rows) == 1 and rows[0]["example"]["session_id"] == session
+    assert rows[0]["example"]["excerpt"] == "Edited quote"
+    assert restarted.delete(url + "/" + example["example_id"]).is_success
+    assert restarted.get(url).json() == []

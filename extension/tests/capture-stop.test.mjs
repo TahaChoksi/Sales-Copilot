@@ -80,3 +80,42 @@ test('late close from a stopped socket leaves restarted capture running', async 
   assert.equal(second.track.stopped, false);
   assert.deepEqual(second.socket.sent, []);
 });
+
+test('reopening the same meeting restores pending reviews without capturing audio', async () => {
+  const elements = new Map();
+  function element(id) {
+    if (!elements.has(id)) elements.set(id, {
+      children: [], addEventListener() {}, append(...items) { this.children.push(...items); },
+    });
+    return elements.get(id);
+  }
+  let configuredPanel;
+  const paths = [];
+  const segment = {source_id: 'tab', segment_id: 'scribe-1', is_final: true, speaker: null, text: 'Demo'};
+  const context = vm.createContext({
+    document: {getElementById: element, createElement: tag => element(Symbol(tag))},
+    location: {search: '?tab=7&meeting=%2Fdemo', origin: 'chrome-extension://demo'},
+    URLSearchParams, AbortSignal, window: {addEventListener() {}},
+    chrome: {
+      storage: {session: {async get(key) {
+        assert.equal(key, 'meeting:7:/demo');
+        return {[key]: 'session-demo'};
+      }}},
+      sidePanel: {async setOptions(options) { configuredPanel = options; }},
+    },
+    fetch: async path => {
+      paths.push(path);
+      const data = path.endsWith('/transcripts')
+        ? {segments: [{segment, gaps: [], turn: null}, {segment, gaps: [], turn: {turn_id: 'reviewed'}}]}
+        : {status: 'active', product: {name: 'Demo', facts: []}};
+      return {ok: true, status: 200, json: async () => data};
+    },
+  });
+  vm.runInContext(script, context);
+  await context.restoreSession();
+  assert.equal(paths.length, 2);
+  assert.equal(element('transcripts').children.length, 2); // pending transcript and correction form
+  assert.equal(configuredPanel.tabId, 7);
+  assert.match(configuredPanel.path, /session=session-demo/);
+  assert.match(element('status').textContent, /Previous session restored/);
+});

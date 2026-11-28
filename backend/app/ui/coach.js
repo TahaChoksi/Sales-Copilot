@@ -69,7 +69,7 @@ submit("setup", async () => {
   history.replaceState(null, "", "/coach?session=" + encodeURIComponent(session.session_id));
   render();
 });
-async function refresh() { session = await api(endpoint("v1")); render(); }
+async function refresh() { session = await api(endpoint("v2")); render(); }
 byId("refresh").onclick = () => run(refresh);
 submit("compose", async () => {
   await api(endpoint("v1") + "/turns", {speaker: byId("role").value, text: byId("words").value});
@@ -84,4 +84,50 @@ submit("contribute", async () => {
   return "Saved the reviewed training example locally.";
 });
 const id = new URL(location.href).searchParams.get("session");
-if (id) void run(async () => {session = await api("/api/v1/sessions/" + encodeURIComponent(id)); render();});
+if (id) void run(async () => {session = await api("/api/v2/sessions/" + encodeURIComponent(id)); render();});
+
+let savedRows = [];
+async function loadExamples() {
+  savedRows = await api("/api/v2/examples");
+  const box = byId("examples");
+  box.replaceChildren();
+  for (const {example, saved_at} of savedRows) {
+    const article = node("article", "");
+    const label = node("label", " Include in download");
+    const check = node("input", "");
+    check.type = "checkbox";
+    check.value = example.example_id;
+    label.prepend(check);
+    article.append(node("h3", example.use_case), node("small", saved_at),
+      node("blockquote", example.excerpt), node("p", "Original reply · " + example.original_suggestion),
+      node("p", "Correction · " + example.correction), label);
+    const remove = node("button", "Withdraw example");
+    remove.onclick = () => run(async () => {
+      if (!window.confirm("Remove this example from your local training database?")) return;
+      const res = await fetch("/api/v2/examples/" + encodeURIComponent(example.example_id), {method: "DELETE"});
+      if (!res.ok && res.status !== 404) throw Error("Could not withdraw the example.");
+      await loadExamples();
+      return "Example removed from the local database.";
+    });
+    article.append(remove);
+    box.append(article);
+  }
+  byId("export-examples").hidden = !savedRows.length;
+  if (!savedRows.length) box.append(node("p", "No saved examples."));
+}
+byId("load-examples").onclick = () => run(loadExamples);
+byId("export-examples").onclick = () => run(async () => {
+  const ids = new Set([...byId("examples").querySelectorAll("input:checked")].map(el => el.value));
+  if (!ids.size) return "Select an example to download.";
+  const current = await api("/api/v2/examples");
+  const rows = current.filter(row => ids.has(row.example.example_id) && row.example.training_consent === true);
+  if (!rows.length) return "The selected examples are no longer available.";
+  const data = rows.map(row => JSON.stringify(row)).join("\n") + "\n";
+  const url = URL.createObjectURL(new Blob([data], {type: "application/x-ndjson"}));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "reviewed-sales-examples.jsonl";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return "Downloaded " + rows.length + " selected example(s).";
+});

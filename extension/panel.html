@@ -1,0 +1,8 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sales Copilot · Meet coaching</title><link rel="stylesheet" href="capture.css"></head>
+<body><main><h1>Meet coaching</h1><p id="panel-status" role="status">Loading session…</p>
+<section id="review" hidden><h2>Review turn</h2><form id="review-form"><label>Transcript<textarea id="edit" required maxlength="2000"></textarea></label>
+<label>Speaker<select id="speaker" required><option value="">Choose speaker</option><option value="customer">Customer</option><option value="salesperson">Salesperson</option></select></label><button>Confirm turn</button></form></section>
+<section id="latest" hidden><h2>Reviewed customer turn</h2><blockquote id="customer"></blockquote><button id="analyze">Get coaching</button>
+<p id="reply" aria-live="polite"></p><ul id="quotes"></ul></section><a id="full">Open session workspace</a></main>
+<script type="module" src="build/panel.js"></script></body></html>
