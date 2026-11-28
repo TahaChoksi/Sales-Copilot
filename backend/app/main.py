@@ -5,15 +5,14 @@ Run locally: python -m uvicorn app.main:app --reload --host 127.0.0.1
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 from typing import Literal
-from urllib.request import urlopen
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, status
 from pydantic import ValidationError
 
+from app.ollama import OllamaConfigurationError, OllamaEndpoint
 from app.model_coaching import examples_router, model_router
 from app.workspace import router as workspace_router, assets
 from app.schemas import (
@@ -64,12 +63,15 @@ def create_app(transcriber: Transcriber | None = None) -> FastAPI:
                 warnings.append("Set SALES_COPILOT_LLM_MODEL to enable coaching.")
             else:
                 try:
-                    with urlopen("http://127.0.0.1:11434/api/tags", timeout=2) as response:
-                        names = {item["name"] for item in json.load(response)["models"]}
+                    endpoint = OllamaEndpoint.configured()
+                    catalog = endpoint.request("tags", timeout=4)
+                    names = {item["name"] for item in catalog["models"]}
                     if model not in names and model + ":latest" not in names:
-                        warnings.append("Install the configured coaching model in Ollama.")
+                        warnings.append("Check that SALES_COPILOT_LLM_MODEL is available on the configured Ollama endpoint.")
+                except OllamaConfigurationError as exc:
+                    warnings.append(str(exc))
                 except (OSError, ValueError, TypeError, KeyError):
-                    warnings.append("Start Ollama to enable coaching.")
+                    warnings.append("Could not list models on the configured Ollama endpoint.")
         return {"blockers": blockers, "warnings": warnings}
 
     @app.get("/health")

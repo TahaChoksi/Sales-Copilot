@@ -11,7 +11,7 @@
 <button id="refresh">Refresh conversation</button><ol id="turns"></ol>
 <form id="compose"><label>Speaker<select id="role"><option value="customer">Customer</option><option value="salesperson">Salesperson</option></select></label>
 <label>Reviewed words<textarea id="words" required maxlength="2000"></textarea></label><button>Add turn</button></form>
-</article><aside><article><h2>Coaching</h2><p>Select a customer turn to analyze it with the preceding conversation.</p>
+</article><aside><article><h2>Coaching</h2><p>Analysis sends the selected customer turn, recent conversation, and supplied product facts to the configured Ollama server.</p>
 <div id="result"></div></article>
 <details id="feedback" hidden><summary>Contribute a training example</summary>
 <form id="contribute"><p>Review and remove identifying details from every field. Only these edited fields and reference IDs are saved to the local examples database.</p>
