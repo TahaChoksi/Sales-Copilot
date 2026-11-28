@@ -11,12 +11,14 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, status
 from pydantic import ValidationError
 
+from app.model_coaching import model_router
 from app.workspace import router as workspace_router, assets
 from app.schemas import (
     AnalyseInput, AnalysisResult, CreateSession, ErrorEvent,
     ProcessedTurn, SessionView, TurnInput,
 )
 from app.store import ClosedSession, MissingSession, SessionStore, analyse_turn
+from app.scribe import stream_scribe
 from app.speech_routes import speech_router
 from app.transcription import LocalTranscriber, Transcriber
 
@@ -25,17 +27,22 @@ def create_app(transcriber: Transcriber | None = None) -> FastAPI:
     app = FastAPI(
         title="AI Sales Copilot (Prototype)",
         version="0.1.0",
-        description="Local text coaching with optional local audio transcription. Not production-ready.",
+        description="Model-based sales coaching with optional Scribe or local audio transcription. Not production-ready.",
     )
     app.include_router(workspace_router)
     app.mount("/workspace/assets", assets, name="workspace-assets")
     store = SessionStore()
+    app.include_router(model_router(store))
     model_path = os.environ.get("SALES_COPILOT_SPEECH_MODEL")
     if transcriber is None and model_path:
         transcriber = LocalTranscriber(Path(model_path))
     app.include_router(speech_router(
         store, transcriber, os.environ.get("SALES_COPILOT_EXTENSION_ORIGIN"),
     ))
+
+    @app.websocket("/api/v2/sessions/{session_id}/scribe")
+    async def scribe(websocket: WebSocket, session_id: str):
+        await stream_scribe(websocket, session_id, store, os.getenv("SALES_COPILOT_EXTENSION_ORIGIN"))
 
     @app.get("/health")
     def health() -> dict[str, str]:

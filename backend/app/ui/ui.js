@@ -94,7 +94,7 @@ on("compose",async()=>{const turn={speaker:$("speaker").value,text:$("utterance"
 on("quick",async()=>{if(!$("utterance").reportValidity())return;showCoach(await request("/api/v1/analyse",{speaker:$("speaker").value,text:$("utterance").value,product:product()}),"Unsaved analysis");});
 on("refresh",reload);on("open",async()=>remember(await request("/api/v1/sessions/"+encodeURIComponent($("sessionId").value.trim()))));
 on("end",async()=>remember(await request(endpoint()+"/end",{})));
-on("new",()=>{session=null;selected=null;history.replaceState(null,"","/");$("utterance").value="";render();});
+on("new",()=>{session=null;selected=null;history.replaceState(null,"","/baseline");$("utterance").value="";render();});
 async function transcripts(){
   $("records").replaceChildren();$("pauses").replaceChildren();
   if(!session) return;

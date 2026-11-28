@@ -1,4 +1,6 @@
-# Local voice capture prototype
+# Local Whisper capture
+
+For the default ElevenLabs Scribe mode, use the [model workspace setup](MODELS.md). The instructions below apply when **Local Whisper** is selected.
 
 This phase adds English speech recognition for Google Meet in Chrome, as approved:
 local `faster-whisper`, downloaded model weights, separate tab/microphone sources,

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sales Copilot · Model coaching</title><link rel="stylesheet" href="/workspace/assets/style.css">
+<script defer src="/workspace/assets/coach.js"></script></head><body>
+<header><div class="brand">Sales Copilot</div><a href="/baseline">Rule-based workspace</a></header>
+<main><h1>Call coaching</h1><p id="message" role="status"></p>
+<form id="setup"><label>Product name<input required maxlength="120" id="product"></label>
+<label>Approved product facts, one per line<textarea id="facts"></textarea></label><button>Start session</button></form>
+<section id="session" hidden><h2 id="name"></h2><div class="grid"><article><h2>Reviewed conversation</h2>
+<p>For a captured call, confirm the words and speaker in the extension, then refresh here.</p>
+<button id="refresh">Refresh conversation</button><ol id="turns"></ol>
+<form id="compose"><label>Speaker<select id="role"><option value="customer">Customer</option><option value="salesperson">Salesperson</option></select></label>
+<label>Reviewed words<textarea id="words" required maxlength="2000"></textarea></label><button>Add turn</button></form>
+</article><aside><article><h2>Coaching</h2><p>Select a customer turn to analyze it with the preceding conversation.</p>
+<div id="result"></div></article>
+<details id="feedback" hidden><summary>Contribute a training example</summary>
+<form id="contribute"><p>Review and remove identifying details from every field. Only these edited fields and reference IDs are saved to the local examples database.</p>
+<label>Customer excerpt<textarea id="excerpt" required maxlength="2000"></textarea></label>
+<label>Original suggested reply (review and redact)<textarea id="original" maxlength="2000"></textarea></label>
+<label>What should the coach have said?<textarea id="correction" required maxlength="2000"></textarea></label>
+<label>What were you using the coach for?<input id="use-case" required maxlength="2000"></label>
+<label><input type="checkbox" id="agree" required> I have participant permission to contribute this reviewed example for training.</label>
+<button>Save local example</button></form></details></aside></div></section>
+</main></body></html>

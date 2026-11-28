@@ -11,3 +11,4 @@ dist/
 .models/
 .audio-evaluation/
 extension/node_modules/
+.training-examples/
