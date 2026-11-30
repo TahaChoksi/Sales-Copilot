@@ -11,6 +11,7 @@ $("origin").textContent = `Backend capture origin setting: ${location.origin}`;
 type Speaker = "customer" | "salesperson" | null;
 type WordGap = {start_ms: number; end_ms: number; duration_ms: number};
 type RecordEvent = {
+  reviewed_text: string | null;
   segment: {source_id: string; segment_id: string; text: string; review_required: boolean; speaker: Speaker};
   gaps: WordGap[];
   turn: {turn_id: string; text: string; speaker: Speaker;
@@ -105,15 +106,17 @@ function showTranscript(data: RecordEvent, label: string): void {
   const heading = document.createElement("strong");
   const transcript = document.createElement("p");
   const isScribe = data.segment.segment_id.startsWith("scribe-");
-  function display(turn: RecordEvent["turn"]) {
+  function display({turn, reviewed_text}: RecordEvent) {
+    let status = "Needs review";
+    if (turn) status = reviewed_text != null ? "Confirmed" : "Processed automatically";
     heading.textContent = [label, (turn?.speaker ?? data.segment.speaker) || "Unknown speaker",
-      turn ? "Confirmed" : "Needs review"].join(" · ");
+      status].join(" · ");
     transcript.textContent = turn?.text ?? data.segment.text;
     const advice = isScribe ? null : turn?.analysis?.recommendation;
     if (advice) transcript.textContent += "\n\nSuggestion: " + advice.suggested_response
       + advice.supporting_facts.map(fact => "\nSupplied fact: " + fact).join("");
   }
-  display(data.turn);
+  display(data);
   item.append(heading, transcript);
   if (!data.turn && sessionId) {
     const reviewSessionId = sessionId;
@@ -143,7 +146,7 @@ function showTranscript(data: RecordEvent, label: string): void {
         text: input.value, speaker: speakerSelect.value,
       }).then((record) => {
         const reviewed = record as unknown as RecordEvent;
-        display(reviewed.turn);
+        display(reviewed);
         editor.hidden = true;
         if (isScribe && reviewed.turn && speakerSelect.value === "customer") {
           const coaching = document.createElement("p");

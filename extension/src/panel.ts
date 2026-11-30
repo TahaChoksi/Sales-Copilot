@@ -8,7 +8,7 @@ el<HTMLAnchorElement>("full").href = origin + "/coach?session=" + encodeURICompo
 type Turn = {turn_id: string; text: string; speaker: string};
 type Segment = {source_id: string; segment_id: string; text: string; speaker: string | null; is_final: boolean;
   start_ms: number; end_ms: number};
-type TranscriptRecord = {segment: Segment; turn: Turn | null};
+type TranscriptRecord = {segment: Segment; turn: Turn | null; reviewed_text: string | null};
 let pending: Segment | undefined;
 let latest: Turn | undefined;
 let busy = false;
@@ -44,20 +44,20 @@ async function refresh() {
   const [history, state] = await Promise.all([request(path(1) + "/transcripts"), request(path(2))]);
   const finals = (history.segments as TranscriptRecord[]).filter(({segment}) => segment.is_final);
   const queue = finals.filter(({turn}) => !turn).map(({segment}) => segment);
-  const lines = finals.map(({segment, turn}) => ({
+  const lines = finals.map(({segment, turn, reviewed_text}) => ({
     speaker: (turn?.speaker ?? segment.speaker) || "Unknown speaker",
     text: turn?.text ?? segment.text,
-    confirmed: Boolean(turn),
+    status: !turn ? "Needs review" : reviewed_text != null ? "Confirmed" : "Processed automatically",
     range: mediaTime(segment.start_ms) + "–" + mediaTime(segment.end_ms),
   }));
   const snapshot = JSON.stringify(lines);
   if (snapshot !== displayedTranscript) {
     displayedTranscript = snapshot;
     el("panel-empty").hidden = lines.length > 0;
-    el("panel-transcript").replaceChildren(...lines.reverse().map(({speaker, text, confirmed, range}) => {
+    el("panel-transcript").replaceChildren(...lines.reverse().map(({speaker, text, status, range}) => {
       const item = document.createElement("li");
       const heading = document.createElement("strong");
-      heading.textContent = speaker + (confirmed ? " · Confirmed" : " · Needs review") + " · Source time " + range;
+      heading.textContent = speaker + " · " + status + " · Source time " + range;
       const content = document.createElement("p");
       content.textContent = text;
       item.append(heading, content);

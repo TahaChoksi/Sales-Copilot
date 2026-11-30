@@ -21,7 +21,10 @@ test('Meet panel preserves edits during polling and coaches only the confirmed t
     window: {setInterval(fn) {poll = fn;}},
     fetch: async (url, options) => {
       let result;
-      if (url.endsWith('/transcripts')) result = {segments: [{segment: input, turn}]};
+      if (url.endsWith('/transcripts')) result = {segments: [
+        {segment: {...input, segment_id: 'automatic'}, turn: {speaker: 'salesperson', text: 'Hello'}, reviewed_text: null},
+        {segment: input, turn, reviewed_text: turn?.text ?? null},
+      ]};
       else if (url.endsWith('/transcripts/review')) {
         const data = JSON.parse(options.body);
         assert.equal(data.text, 'Can I try it?');
@@ -39,6 +42,7 @@ test('Meet panel preserves edits during polling and coaches only the confirmed t
   const settle = () => new Promise(resolve => setImmediate(resolve));
   await settle();
   assert.equal(el('edit').value, 'Try it');
+  assert.match(el('panel-transcript').children[1].children[0].textContent, /Processed automatically/);
   assert.equal(el('panel-transcript').children[0].children[1].textContent, 'Try it');
   el('edit').value = 'Can I try it?';
   el('speaker').value = 'customer';

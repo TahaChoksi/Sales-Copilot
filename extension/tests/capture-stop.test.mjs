@@ -111,7 +111,8 @@ test('reopening the same meeting restores pending reviews without capturing audi
       paths.push(path);
       const data = path.endsWith('/transcripts')
         ? {segments: [{segment, gaps: [], turn: null},
-          {segment: {...segment, segment_id: 'scribe-2'}, gaps: [], turn: reviewed}]}
+          {segment: {...segment, segment_id: 'scribe-2'}, gaps: [], turn: reviewed, reviewed_text: reviewed.text},
+          {segment: {...segment, segment_id: 'audio-1'}, gaps: [], turn: reviewed, reviewed_text: null}]}
         : {status: 'active', product: {name: 'Demo', facts: []}};
       return {ok: true, status: 200, json: async () => data};
     },
@@ -119,7 +120,9 @@ test('reopening the same meeting restores pending reviews without capturing audi
   vm.runInContext(script, context);
   await context.restoreSession();
   assert.equal(paths.length, 2);
-  const [pendingTurn, confirmedTurn] = element('transcripts').children;
+  const [pendingTurn, confirmedTurn, automaticTurn] = element('transcripts').children;
+  assert.match(confirmedTurn.children[0].textContent, /Confirmed/);
+  assert.match(automaticTurn.children[0].textContent, /Processed automatically/);
   assert.equal(pendingTurn.children[1].textContent, 'Demo');
   assert.equal(pendingTurn.children[2].children[0].textContent, 'Review turn');
   assert.equal(confirmedTurn.children[1].textContent, 'Corrected demo');
