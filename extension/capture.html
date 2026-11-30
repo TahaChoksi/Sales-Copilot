@@ -1,28 +1,54 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sales Copilot · Sales call capture</title><link rel="stylesheet" href="capture.css"></head>
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sales Copilot · Call capture</title><link rel="stylesheet" href="capture.css">
+</head>
 <body><main>
-<h1>Sales call capture</h1>
-<p>Scribe streams selected audio to ElevenLabs. Choose local transcription to process audio on this computer. Model coaching sends reviewed text and product facts to the configured Ollama server.</p>
-<form id="capture-form">
-<label>Transcription<select id="provider"><option value="scribe">ElevenLabs Scribe Live</option><option value="local">Local Whisper</option></select></label>
-<label>Product name <input id="product" required maxlength="120" value="Demo software subscription"></label>
-<label>Supplied product facts, one per line <textarea id="facts" rows="3" placeholder="Use only facts you have checked"></textarea></label>
-<label>Who is speaking in the meeting tab?
-<select id="remote-role"><option value="">Unknown or multiple participants — no coaching</option><option value="customer">Customer — one-to-one call only</option><option value="salesperson">Salesperson</option></select></label>
-<label class="check"><input id="microphone" type="checkbox"> Include my microphone as the salesperson (use headphones)</label>
-<label class="check"><input id="coaching" type="checkbox"> Local Whisper only · Enable baseline coaching for final transcripts that pass the heuristic quality checks</label>
-<p>Recognition may miss words or negation. Word scores are not calibrated accuracy. Review transcripts before acting on a suggestion.</p>
-<label class="check"><input id="consent" type="checkbox" required> Participants agreed to the selected transcription provider processing their audio.</label>
-<button id="start" type="submit">Start capture</button><button id="stop" type="button" disabled>Stop capture</button>
-<button id="end-session" type="button" disabled>End session after review</button>
-</form>
-<button type="button" id="panel" disabled>Open coaching beside Meet</button>
-<p id="readiness" role="status"></p><p id="status" role="status">Stopped</p>
-<p><a id="workspace-link" href="http://127.0.0.1:8000/" target="_blank" rel="noopener">Open testing workspace</a></p>
-<p id="origin"></p>
-<p id="partial-tab"></p><p id="partial-mic"></p><h2>Transcript and coaching</h2><ol id="transcripts" aria-live="polite"></ol>
-<h2>Timing observations</h2><p>Word gaps are alignment estimates. Low-energy intervals measure quiet audio, which may also be mute, noise suppression or a connection issue. They do not establish hesitation or buying intent.</p>
-<ol id="pauses"></ol>
-</main><script type="module" src="build/capture.js"></script></body></html>
+<header class="page-header">
+  <div><span class="brand">Sales Copilot</span><h1>Call capture</h1></div>
+  <a id="workspace-link" href="http://127.0.0.1:8000/" target="_blank" rel="noopener">Open workspace</a>
+</header>
+<div class="capture-layout">
+  <section class="card setup" aria-labelledby="setup-title">
+    <h2 id="setup-title">Capture settings</h2>
+    <form id="capture-form">
+      <label>Transcription<select id="provider"><option value="scribe">ElevenLabs Scribe Live</option><option value="local">Local Whisper</option></select></label>
+      <p class="muted">Scribe sends audio to ElevenLabs. Local Whisper processes it on this computer.</p>
+      <label>Meeting tab speaker<select id="remote-role"><option value="">Unknown or multiple participants</option><option value="customer">Customer (one-to-one call)</option><option value="salesperson">Salesperson</option></select></label>
+      <label class="check"><input id="microphone" type="checkbox"><span>Include my microphone<span class="hint">Capture your side of the call as the salesperson. Use headphones to reduce echo.</span></span></label>
+      <details>
+        <summary>Product and coaching settings</summary>
+        <label>Product name <input id="product" required maxlength="120" value="Demo software subscription"></label>
+        <label>Verified product facts <textarea id="facts" rows="3" placeholder="One verified fact per line"></textarea></label>
+        <label class="check"><input id="coaching" type="checkbox"><span>Enable baseline coaching for quality-checked Local Whisper turns</span></label>
+        <p class="muted">Model coaching sends confirmed text and product facts to the configured Ollama server.</p>
+      </details>
+      <label class="check consent"><input id="consent" type="checkbox" required><span>Participants agreed to the selected provider processing their audio.</span></label>
+      <div class="actions">
+        <button id="start" type="submit" disabled>Start capture</button>
+        <button id="stop" type="button" disabled>Stop capture</button>
+        <button id="end-session" type="button" class="secondary" disabled>End session after review</button>
+      </div>
+    </form>
+    <details class="connection"><summary>Connection details</summary><p id="origin"></p></details>
+  </section>
+  <section class="card session" aria-labelledby="transcript-title">
+    <div class="section-header"><h2 id="transcript-title">Call transcript</h2><button type="button" class="secondary" id="panel" disabled>Open Meet panel</button></div>
+    <p id="status" role="status">Capture is stopped.</p>
+    <p id="readiness" role="status" class="muted"></p>
+    <div class="sources">
+      <div><strong>Meeting tab</strong><span id="level-tab">Waiting to start</span></div>
+      <div><strong>Microphone</strong><span id="level-mic">Optional</span></div>
+    </div>
+    <p id="partial-tab" class="caption"></p><p id="partial-mic" class="caption"></p>
+    <p id="empty-transcript" class="empty">Final turns will appear here as the provider finishes recognizing them. Confirm the words and speaker before using coaching.</p>
+    <ol id="transcripts" class="turns" aria-label="Final transcript turns"></ol>
+    <details class="timing"><summary>Timing observations</summary>
+      <p class="muted">Word gaps are alignment estimates. Quiet audio can also come from mute, noise suppression, or a connection issue.</p>
+      <ol id="pauses"></ol>
+    </details>
+  </section>
+</div>
+</main><script type="module" src="build/capture.js"></script></body>
+</html>
