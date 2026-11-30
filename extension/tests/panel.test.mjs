@@ -11,7 +11,8 @@ test('Meet panel preserves edits during polling and coaches only the confirmed t
     });
     return elements.get(id);
   }
-  const input = {source_id: 'mic', segment_id: '1', is_final: true, text: 'Try it', speaker: null};
+  const input = {source_id: 'mic', segment_id: '1', is_final: true, text: 'Try it', speaker: null,
+    start_ms: 59800, end_ms: 61400};
   let turn, poll;
   const context = vm.createContext({
     URLSearchParams, AbortSignal, location: {search: '?session=demo'},
@@ -47,6 +48,7 @@ test('Meet panel preserves edits during polling and coaches only the confirmed t
   el('review-form').onsubmit({preventDefault() {}});
   await settle();
   assert.equal(el('review').hidden, true);
+  assert.match(el('panel-transcript').children[0].children[0].textContent, /Confirmed · Source time 0:59\.8–1:01\.4/);
   assert.equal(el('panel-transcript').children[0].children[1].textContent, 'Can I try it?');
   assert.equal(el('reply').textContent, 'What would you like to try?');
   assert.equal(el('quotes').children[0].textContent, 'Can I try it?');
