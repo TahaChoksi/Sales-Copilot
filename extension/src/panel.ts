@@ -7,9 +7,11 @@ el<HTMLAnchorElement>("full").href = origin + "/coach?session=" + encodeURICompo
 
 type Turn = {turn_id: string; text: string; speaker: string};
 type Segment = {source_id: string; segment_id: string; text: string; speaker: string | null; is_final: boolean};
+type TranscriptRecord = {segment: Segment; turn: Turn | null};
 let pending: Segment | undefined;
 let latest: Turn | undefined;
 let busy = false;
+let displayedTranscript = "";
 
 async function request(url: string, body?: object) {
   const response = await fetch(url, {signal: AbortSignal.timeout(body ? 100000 : 5000),
@@ -33,8 +35,27 @@ function selectTurn(turn?: Turn) {
 
 async function refresh() {
   const [history, state] = await Promise.all([request(path(1) + "/transcripts"), request(path(2))]);
-  const queue: Segment[] = history.segments.filter((r: {segment: Segment; turn: Turn | null}) =>
-    r.segment.is_final && !r.turn).map((r: {segment: Segment}) => r.segment);
+  const finals = (history.segments as TranscriptRecord[]).filter(({segment}) => segment.is_final);
+  const queue = finals.filter(({turn}) => !turn).map(({segment}) => segment);
+  const lines = finals.map(({segment, turn}) => ({
+    speaker: (turn?.speaker ?? segment.speaker) || "Unknown speaker",
+    text: turn?.text ?? segment.text,
+    confirmed: Boolean(turn),
+  }));
+  const snapshot = JSON.stringify(lines);
+  if (snapshot !== displayedTranscript) {
+    displayedTranscript = snapshot;
+    el("panel-empty").hidden = lines.length > 0;
+    el("panel-transcript").replaceChildren(...lines.reverse().map(({speaker, text, confirmed}) => {
+      const item = document.createElement("li");
+      const heading = document.createElement("strong");
+      heading.textContent = speaker + (confirmed ? " · Confirmed" : " · Needs review");
+      const content = document.createElement("p");
+      content.textContent = text;
+      item.append(heading, content);
+      return item;
+    }));
+  }
   const next = state.status === "active" ? queue[0] : undefined;
   if (next && (next.segment_id !== pending?.segment_id || next.source_id !== pending?.source_id)) {
     el<HTMLTextAreaElement>("edit").value = next.text;
@@ -44,7 +65,7 @@ async function refresh() {
   el("review").hidden = !next;
   selectTurn((state.turns as Turn[]).filter(turn => turn.speaker === "customer").at(-1));
   el("panel-status").textContent = state.status === "ended" ? "Session ended." :
-    queue.length ? queue.length + " awaiting review." : "Waiting for the next turn.";
+    queue.length ? queue.length + " awaiting review." : "No turns awaiting review.";
 }
 
 async function analyze(turn: Turn) {

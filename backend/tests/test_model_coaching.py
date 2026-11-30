@@ -83,6 +83,7 @@ def test_scribe_partial_redaction_final_and_flush(conversation, monkeypatch, red
                      "words": [{"type": "word", "text": "Hello", "start": 0, "end": 0.05}]}
             redacted = {"message_type": "redacted_transcript", "text": text, "redacted_text": "Hello {NAME}"}
             self.events.put_nowait({"message_type": "committed_transcript", "text": text})
+            self.events.put_nowait({"message_type": "committed_transcript_entities", "text": text, "entities": []})
             for item in ([redacted, timed] if redaction_first else [timed, redacted]):
                 self.events.put_nowait(item)
     monkeypatch.setenv("ELEVENLABS_API_KEY", "fictional")

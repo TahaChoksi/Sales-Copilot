@@ -44,7 +44,7 @@ async def stream_scribe(socket: WebSocket, session_id: str, store: SessionStore,
         store.open_audio_source(session_id, start.source_id)
         params = {"model_id": "scribe_v3_live", "audio_format": "pcm_16000", "language_code": "en",
                   "commit_strategy": "manual", "include_timestamps": "true",
-                  "entity_redaction": "pii", "entity_detection": "pii"}
+                  "entity_redaction": "pii"}
         terms = [s.strip() for s in os.getenv("SALES_COPILOT_KEYTERMS", "").split(",") if s.strip()]
         if terms:
             params["keyterms"] = terms
@@ -120,6 +120,8 @@ async def relay(socket, upstream, session_id, store, start):
             if kind == "partial_transcript":
                 await socket.send_json({"type": "partial_transcript", "text": event["text"]})
                 continue
+            if kind == "committed_transcript_entities":
+                continue  # Only the redacted preview is used; entity offsets are unnecessary.
             if kind == "committed_transcript" and event["text"].strip():
                 continue  # The timed final follows this event.
             if kind == "redacted_transcript":

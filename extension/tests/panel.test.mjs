@@ -7,7 +7,7 @@ test('Meet panel preserves edits during polling and coaches only the confirmed t
   const elements = new Map();
   function el(id) {
     if (!elements.has(id)) elements.set(id, {
-      children: [], replaceChildren() {this.children = [];}, append(item) {this.children.push(item);},
+      children: [], replaceChildren(...items) {this.children = items;}, append(item) {this.children.push(item);},
     });
     return elements.get(id);
   }
@@ -15,7 +15,8 @@ test('Meet panel preserves edits during polling and coaches only the confirmed t
   let turn, poll;
   const context = vm.createContext({
     URLSearchParams, AbortSignal, location: {search: '?session=demo'},
-    document: {getElementById: el, querySelectorAll: () => [], createElement: () => ({})},
+    document: {getElementById: el, querySelectorAll: () => [],
+      createElement: () => ({children: [], append(...items) {this.children.push(...items);}})},
     window: {setInterval(fn) {poll = fn;}},
     fetch: async (url, options) => {
       let result;
@@ -37,6 +38,7 @@ test('Meet panel preserves edits during polling and coaches only the confirmed t
   const settle = () => new Promise(resolve => setImmediate(resolve));
   await settle();
   assert.equal(el('edit').value, 'Try it');
+  assert.equal(el('panel-transcript').children[0].children[1].textContent, 'Try it');
   el('edit').value = 'Can I try it?';
   el('speaker').value = 'customer';
   poll();
@@ -45,6 +47,7 @@ test('Meet panel preserves edits during polling and coaches only the confirmed t
   el('review-form').onsubmit({preventDefault() {}});
   await settle();
   assert.equal(el('review').hidden, true);
+  assert.equal(el('panel-transcript').children[0].children[1].textContent, 'Can I try it?');
   assert.equal(el('reply').textContent, 'What would you like to try?');
   assert.equal(el('quotes').children[0].textContent, 'Can I try it?');
 });
