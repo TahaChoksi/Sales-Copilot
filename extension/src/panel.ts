@@ -6,12 +6,19 @@ const path = (version: number) => origin + "/api/v" + version + "/sessions/" + e
 el<HTMLAnchorElement>("full").href = origin + "/coach?session=" + encodeURIComponent(session || "");
 
 type Turn = {turn_id: string; text: string; speaker: string};
-type Segment = {source_id: string; segment_id: string; text: string; speaker: string | null; is_final: boolean};
+type Segment = {source_id: string; segment_id: string; text: string; speaker: string | null; is_final: boolean;
+  start_ms: number; end_ms: number};
 type TranscriptRecord = {segment: Segment; turn: Turn | null};
 let pending: Segment | undefined;
 let latest: Turn | undefined;
 let busy = false;
 let displayedTranscript = "";
+
+function mediaTime(ms: number): string {
+  const seconds = Math.floor(ms / 1000);
+  return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0")
+    + "." + String(Math.floor(ms % 1000 / 100));
+}
 
 async function request(url: string, body?: object) {
   const response = await fetch(url, {signal: AbortSignal.timeout(body ? 100000 : 5000),
@@ -41,15 +48,16 @@ async function refresh() {
     speaker: (turn?.speaker ?? segment.speaker) || "Unknown speaker",
     text: turn?.text ?? segment.text,
     confirmed: Boolean(turn),
+    range: mediaTime(segment.start_ms) + "–" + mediaTime(segment.end_ms),
   }));
   const snapshot = JSON.stringify(lines);
   if (snapshot !== displayedTranscript) {
     displayedTranscript = snapshot;
     el("panel-empty").hidden = lines.length > 0;
-    el("panel-transcript").replaceChildren(...lines.reverse().map(({speaker, text, confirmed}) => {
+    el("panel-transcript").replaceChildren(...lines.reverse().map(({speaker, text, confirmed, range}) => {
       const item = document.createElement("li");
       const heading = document.createElement("strong");
-      heading.textContent = speaker + (confirmed ? " · Confirmed" : " · Needs review");
+      heading.textContent = speaker + (confirmed ? " · Confirmed" : " · Needs review") + " · Source time " + range;
       const content = document.createElement("p");
       content.textContent = text;
       item.append(heading, content);
