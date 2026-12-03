@@ -1,0 +1,198 @@
+[
+  {
+    "id": 0,
+    "label": "Original",
+    "file": "0.css",
+    "score": 4.4,
+    "note": "The stylesheet before this redesign (scored on the original markup)."
+  },
+  {
+    "id": 1,
+    "label": "Marked transcript",
+    "file": "1.css",
+    "score": 6.9,
+    "note": "Script layout, highlighted evidence, margin notes, draft reply line."
+  },
+  {
+    "id": 2,
+    "label": "Live evidence",
+    "file": "2.css",
+    "score": 7.2,
+    "note": "Coach in the gutter, two-way cite links, chisel highlighter, sub-second reveal, contrast and touch fixes."
+  },
+  {
+    "id": 3,
+    "label": "Quotes take flight",
+    "file": "3.css",
+    "score": 7.3,
+    "note": "Quotes arc into their margin notes, error card with retry, quote previews on cites, fluorescent dark mode, setup guide, shared nav."
+  },
+  {
+    "id": 4,
+    "label": "Quote becomes note",
+    "file": "4.css",
+    "score": 7.5,
+    "note": "Ghost quotes in page coordinates land on the note's quote line; notes hang in the margin; reply lands in view with focus; readable dark fills."
+  },
+  {
+    "id": 5,
+    "label": "Registered flight",
+    "file": "5.css",
+    "score": 7.5,
+    "note": "Ghosts launch on their source and land within a pixel; header-aware landing; quiet announcer; growing textareas; one visual language on both pages."
+  },
+  {
+    "id": 6,
+    "label": "Scroll, then fly",
+    "file": "6.css",
+    "score": 7.6,
+    "note": "Pins in the gutter (no reflow); flights only on screen, drawn at the note's size so landing is exact; notes appear as their quote lands; reply always lands in view."
+  },
+  {
+    "id": 7,
+    "label": "True lift-off",
+    "file": "7.css",
+    "score": 7.9,
+    "note": "Two-ghost morph: every glyph launches on the transcript and lands on the note; mark, lift, land in order; clean arc above the text."
+  },
+  {
+    "id": 8,
+    "label": "One continuous line",
+    "file": "8.css",
+    "score": 7.5,
+    "note": "A single element flies, its type size changing 20\u219213px; 0.00px registration at both ends; phone menu; quiet note for lines with nothing to mark."
+  },
+  {
+    "id": 9,
+    "label": "Clean every frame",
+    "file": "9.css",
+    "score": 7.9,
+    "note": "Landing bug fixed; words lift out of their highlight; em-tracked width with a soft edge (0 sliced glyphs); quieter gutter; phone setup order; no sheet shift."
+  },
+  {
+    "id": 10,
+    "label": "Quiet gutter, fast reveal",
+    "file": "10.css",
+    "score": 7.9,
+    "note": "Reveal done in ~1.2 s with a full-line rise; off-screen evidence flagged on its badge; one gutter rhythm; one micro size; no-shift scroll lock."
+  },
+  {
+    "id": 11,
+    "label": "Composited flight",
+    "file": "11.css",
+    "score": 7.5,
+    "note": "Composited flight that folds into the note's wrap before landing; row-boundary scroll; one nav idiom; /baseline on the coach grid; mobile and sheet fixes."
+  },
+  {
+    "id": 12,
+    "label": "One at a time",
+    "file": "12.css",
+    "score": 7.5,
+    "note": "Flights strictly sequential; note frame arrives during descent; single-frame size swap; cues at every width; turn-level j/k; opaque header; /baseline renamed."
+  },
+  {
+    "id": 13,
+    "label": "Same-critic fixes",
+    "file": "13.css",
+    "score": 7.9,
+    "note": "Fixes the round-12 critic's full list: one flight at a time, unmasked hanging quote, column-clamped path, gap-aware rise, tablet gutter, clear off-screen arrows, deeper dark fills."
+  },
+  {
+    "id": 14,
+    "label": "Same-critic round 2",
+    "file": "14.css",
+    "score": 8.1,
+    "note": "Path held inside the column; no header-cut sentences at any width; even mid-width rhythm; number circles on the note rules; 520 ms flights; straight header divider."
+  },
+  {
+    "id": 15,
+    "label": "Threads",
+    "file": "15.css",
+    "score": 8.2,
+    "note": "Hovering a 'uses' badge draws a hairline to its note; no row jumps on hover or focus at any width; fixed 12 px line-to-note gap; baseline bar in the gutter."
+  },
+  {
+    "id": 16,
+    "label": "Routed threads",
+    "file": "16.css",
+    "score": 8.3,
+    "note": "Threads run orthogonally through empty lanes (never across text); tooltip only as a fallback; one link signal; natural mid-width row heights."
+  },
+  {
+    "id": 17,
+    "label": "Facts in the reply",
+    "file": "17.css",
+    "score": 8.4,
+    "note": "Reply marks the approved fact it quotes; thread lane above the card; one-line direction chip for off-screen notes; Coach overlays its label at mid widths."
+  },
+  {
+    "id": 18,
+    "label": "First run",
+    "file": "18.css",
+    "score": 8.5,
+    "note": "Setup shows a live example that quotes your first approved fact; mid-width Coach beside its label; quiet dotted fact mark; 'based on' vs 'approved fact'."
+  },
+  {
+    "id": 19,
+    "label": "Honest first run",
+    "file": "19.css",
+    "score": 8.6,
+    "note": "Example uses a neutral follow-up, labels its draft, never moves the page; numbered correction sheet in two voices; 'Coach said \u2192 Better reply'; baseline panel as a margin note."
+  },
+  {
+    "id": 20,
+    "label": "Smooth sheets",
+    "file": "20.css",
+    "score": 8.7,
+    "note": "Sheets render at ~49 fps (no backdrop blur); filled Save and visible tick; toasts above sheets; /baseline marks its evidence; honest example trimming."
+  },
+  {
+    "id": 21,
+    "label": "Workspace signature",
+    "file": "21.css",
+    "score": 8.8,
+    "note": "/baseline numbers its evidence and threads the panel to the highlight; calmer sheet focus; red Withdraw on hover; toast at the sheet's foot."
+  },
+  {
+    "id": 22,
+    "label": "Arrival",
+    "file": "22.css",
+    "score": 8.9,
+    "note": "Draft badges wait as outlines and fill as each quote lands; /baseline thread from the pin to a circle on the panel rule; prose rule line; designed empty and error states."
+  },
+  {
+    "id": 23,
+    "label": "Clean arrival",
+    "file": "23.css",
+    "score": 9.0,
+    "note": "Fill pop springs up from full size (no shrink frame); badges fade in without a bounce; no orphan headings or doubled empty copy on /baseline; one spelling."
+  },
+  {
+    "id": 24,
+    "label": "Final polish",
+    "file": "24.css",
+    "score": 9.0,
+    "note": "Refresh hidden until a session exists; disabled controls clearly fainter; session concerns as a prose line."
+  },
+  {
+    "id": 25,
+    "label": "Evidence map",
+    "file": "25.css",
+    "score": 8.9,
+    "note": "A to-scale map of the whole call: turns, numbered evidence dots that arrive with their notes, a viewport bracket; click to jump. Session notes fully in prose."
+  },
+  {
+    "id": 26,
+    "label": "Map for long calls",
+    "file": "26.css",
+    "score": 9.0,
+    "note": "Evidence map only on calls taller than 1.5 screens, left of the speaker gutter, colour-only dots, bracket hidden when the call fits."
+  },
+  {
+    "id": 27,
+    "label": "Whole quotes",
+    "file": "27.css",
+    "score": 9.1,
+    "note": "Map visibility decided by the transcript alone (never changes on coaching); notes show whole quotes; coherent long-call demo."
+  }
+]

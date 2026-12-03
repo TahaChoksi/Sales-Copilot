@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Directions · Call coaching</title><link rel="stylesheet" href="fonts.css"><style>
+body{background:#d9ddd6;font:13px/1.4 "DM Sans";padding:20px;color:#14302b}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+figure{margin:0}figcaption{font-weight:650;margin:0 0 6px}
+.frame{width:100%;aspect-ratio:1280/800;overflow:hidden;border-radius:10px;box-shadow:0 1px 3px #0003;position:relative;background:#fff}
+iframe{width:1280px;height:800px;border:0;transform-origin:0 0;position:absolute;inset:0}
+</style></head><body><div class="grid">
+<figure><figcaption>A · Marked transcript</figcaption><div class="frame"><iframe src="a-marked.html"></iframe></div></figure>
+<figure><figcaption>B · Console</figcaption><div class="frame"><iframe src="b-console.html"></iframe></div></figure>
+<figure><figcaption>C · Spine</figcaption><div class="frame"><iframe src="c-spine.html"></iframe></div></figure>
+<figure><figcaption>D · Prompter</figcaption><div class="frame"><iframe src="d-prompter.html"></iframe></div></figure>
+</div><script>const fit=()=>document.querySelectorAll(".frame").forEach(f=>f.querySelector("iframe").style.transform="scale("+f.clientWidth/1280+")");addEventListener("resize",fit);fit();</script></body></html>
