@@ -7,16 +7,20 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, status
 from pydantic import ValidationError
 
+from app.ollama import OllamaConfigurationError, OllamaEndpoint
+from app.model_coaching import examples_router, model_router
 from app.workspace import router as workspace_router, assets
 from app.schemas import (
     AnalyseInput, AnalysisResult, CreateSession, ErrorEvent,
     ProcessedTurn, SessionView, TurnInput,
 )
 from app.store import ClosedSession, MissingSession, SessionStore, analyse_turn
+from app.scribe import stream_scribe
 from app.speech_routes import speech_router
 from app.transcription import LocalTranscriber, Transcriber
 
@@ -25,17 +29,50 @@ def create_app(transcriber: Transcriber | None = None) -> FastAPI:
     app = FastAPI(
         title="AI Sales Copilot (Prototype)",
         version="0.1.0",
-        description="Local text coaching with optional local audio transcription. Not production-ready.",
+        description="Model-based sales coaching with optional Scribe or local audio transcription. Not production-ready.",
     )
     app.include_router(workspace_router)
     app.mount("/workspace/assets", assets, name="workspace-assets")
     store = SessionStore()
+    app.include_router(model_router(store))
+    app.include_router(examples_router())
     model_path = os.environ.get("SALES_COPILOT_SPEECH_MODEL")
     if transcriber is None and model_path:
         transcriber = LocalTranscriber(Path(model_path))
     app.include_router(speech_router(
         store, transcriber, os.environ.get("SALES_COPILOT_EXTENSION_ORIGIN"),
     ))
+
+    @app.websocket("/api/v2/sessions/{session_id}/scribe")
+    async def scribe(websocket: WebSocket, session_id: str):
+        await stream_scribe(websocket, session_id, store, os.getenv("SALES_COPILOT_EXTENSION_ORIGIN"))
+
+    @app.get("/api/v2/capture/readiness")
+    def readiness(provider: Literal["scribe", "local"], extension_origin: str):
+        blockers = []
+        warnings = []
+        if extension_origin != os.getenv("SALES_COPILOT_EXTENSION_ORIGIN"):
+            blockers.append("Set SALES_COPILOT_EXTENSION_ORIGIN to the origin shown on the capture page and restart the backend.")
+        if provider == "local" and transcriber is None:
+            blockers.append("Configure SALES_COPILOT_SPEECH_MODEL or select Scribe.")
+        if provider == "scribe":
+            if not os.getenv("ELEVENLABS_API_KEY"):
+                blockers.append("Set ELEVENLABS_API_KEY and restart the backend.")
+            model = os.getenv("SALES_COPILOT_LLM_MODEL")
+            if not model:
+                warnings.append("Set SALES_COPILOT_LLM_MODEL to enable coaching.")
+            else:
+                try:
+                    endpoint = OllamaEndpoint.configured()
+                    catalog = endpoint.request("tags", timeout=4)
+                    names = {item["name"] for item in catalog["models"]}
+                    if model not in names and model + ":latest" not in names:
+                        warnings.append("Check that SALES_COPILOT_LLM_MODEL is available on the configured Ollama endpoint.")
+                except OllamaConfigurationError as exc:
+                    warnings.append(str(exc))
+                except (OSError, ValueError, TypeError, KeyError):
+                    warnings.append("Could not list models on the configured Ollama endpoint.")
+        return {"blockers": blockers, "warnings": warnings}
 
     @app.get("/health")
     def health() -> dict[str, str]:

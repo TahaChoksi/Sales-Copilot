@@ -1,0 +1,269 @@
+import asyncio
+import json
+import sqlite3
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import model_coaching, scribe
+from app.audio import FRAME_BYTES
+from app.main import create_app
+
+
+@pytest.fixture
+def conversation():
+    client = TestClient(create_app())
+    session_id = client.post("/api/v1/sessions", json={"product": {"name": "Demo"}}).json()["session_id"]
+    path = "/api/v1/sessions/" + session_id
+    turns = [client.post(path + "/turns", json={"speaker": role, "text": text}).json()["turn_id"]
+             for role, text in [("salesperson", "Welcome."), ("customer", "I need a trial."),
+                                ("customer", "Later turn.")]]
+    return client, session_id, turns
+
+
+def test_model_context_citations_and_customer_gate(conversation, monkeypatch):
+    client, session, (seller, customer, later) = conversation
+    monkeypatch.setenv("SALES_COPILOT_LLM_MODEL", "fixture")
+    monkeypatch.delenv("SALES_COPILOT_SENTIMENT_MODEL", raising=False)
+    evidence = {"kind": "goal", "observation": "Wants a trial.", "turn_id": customer, "quote": "a trial"}
+    def generate(endpoint, model, context):
+        assert model.startswith("fixture")
+        assert [t["turn_id"] for t in context["turns"]] == [seller, customer]
+        return model_coaching.Advice(findings=[evidence], suggested_reply="What would you like to try?")
+    monkeypatch.setattr(model_coaching, "generate", generate)
+    url = f"/api/v2/sessions/{session}/analysis"
+    assert client.post(url, json={"turn_id": seller}).status_code == 422
+    result = client.post(url, json={"turn_id": customer})
+    assert result.json()["advice"]["findings"] == [evidence]
+    assert result.json()["sentiment"]["status"] == "unconfigured"
+    evidence["quote"] = "invented evidence"
+    assert client.post(url, json={"turn_id": customer}).status_code == 200
+    monkeypatch.setenv("SALES_COPILOT_LLM_MODEL", "fixture-other")
+    assert client.post(url, json={"turn_id": customer}).status_code == 502
+
+
+def test_training_consent_and_idempotency(conversation, monkeypatch, tmp_path):
+    client, session, (_, customer, _) = conversation
+    db = tmp_path / "training.db"
+    monkeypatch.setenv("SALES_COPILOT_EXAMPLES_DB", str(db))
+    url = f"/api/v2/sessions/{session}/examples"
+    data = dict(example_id=str(uuid4()), turn_id=customer, excerpt="Reviewed excerpt",
+                original_suggestion="Reviewed reply", correction="Ask about timing", use_case="Discovery")
+    assert client.post(url, json=data).status_code == 422
+    assert not db.exists()
+    data["training_consent"] = True
+    for _ in range(2):
+        assert client.post(url, json=data).status_code == 200
+    assert client.post(url, json={**data, "correction": "Changed"}).status_code == 409
+    with sqlite3.connect(db) as conn:
+        rows = conn.execute("select payload from examples").fetchall()
+    assert len(rows) == 1 and "I need a trial" not in rows[0][0]
+
+
+@pytest.mark.parametrize("redaction_first", [True, False])
+def test_scribe_partial_redaction_final_and_flush(conversation, monkeypatch, redaction_first):
+    client, session, _ = conversation
+    class Provider:
+        async def __aenter__(self):
+            self.events = asyncio.Queue()
+            self.events.put_nowait({"message_type": "session_started"})
+            return self
+        async def __aexit__(self, *args):
+            pass
+        async def recv(self):
+            return json.dumps(await self.events.get())
+        async def send(self, message):
+            chunk = json.loads(message)
+            if not chunk["commit"]:
+                self.events.put_nowait({"message_type": "partial_transcript", "text": "Hel"})
+                return
+            text = "Hello Sam"
+            timed = {"message_type": "committed_transcript_with_timestamps", "text": text,
+                     "words": [{"type": "word", "text": "Hello", "start": 0, "end": 0.05}]}
+            redacted = {"message_type": "redacted_transcript", "text": text, "redacted_text": "Hello {NAME}"}
+            self.events.put_nowait({"message_type": "committed_transcript", "text": text})
+            self.events.put_nowait({"message_type": "committed_transcript_entities", "text": text, "entities": []})
+            for item in ([redacted, timed] if redaction_first else [timed, redacted]):
+                self.events.put_nowait(item)
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "fictional")
+    monkeypatch.setattr(scribe, "connect_scribe", lambda url, key: Provider())
+    with client.websocket_connect(f"/api/v2/sessions/{session}/scribe") as ws:
+        ws.send_json({"type": "start", "source_id": "tab", "consent_confirmed": True})
+        assert ws.receive_json()["type"] == "audio_ready"
+        ws.send_bytes(bytes(FRAME_BYTES))
+        assert {ws.receive_json()["type"], ws.receive_json()["type"]} == {"partial_transcript", "audio_ack"}
+        ws.send_json({"type": "stop"})
+        record = ws.receive_json()["data"]
+        assert record["segment"]["redacted_text"] == "Hello {NAME}"
+        assert record["segment"]["speaker"] is None and record["turn"] is None
+        assert ws.receive_json()["type"] == "audio_stopped"
+
+
+def test_sentiment_uses_pretrained_model_label_map(monkeypatch, tmp_path):
+    np = pytest.importorskip("numpy")
+    from types import SimpleNamespace
+
+    class Encoder:
+        def encode(self, text):
+            assert text == "That would help."
+            return SimpleNamespace(ids=[0, 10, 2], attention_mask=[1, 1, 1], type_ids=[0, 0, 0])
+
+    class Model:
+        def get_inputs(self):
+            return [SimpleNamespace(name="input_ids"), SimpleNamespace(name="attention_mask")]
+        def run(self, outputs, feed):
+            assert feed["input_ids"].tolist() == [[0, 10, 2]]
+            assert feed["attention_mask"].dtype == np.int64
+            return [np.array([[-1.2, 0.8, 1.3]])]
+
+    monkeypatch.setenv("SALES_COPILOT_SENTIMENT_MODEL", str(tmp_path))
+    monkeypatch.setattr(model_coaching, "load_sentiment", lambda path: (
+        Encoder(), {"0": "negative", "1": "neutral", "2": "positive"}, Model()))
+    assert model_coaching.sentiment("That would help.") == {"status": "ok", "label": "positive"}
+
+
+def test_scribe_requires_consent_before_contacting_provider(conversation, monkeypatch):
+    client, session, _ = conversation
+    def unexpected(*args):
+        pytest.fail("Contacted provider without participant agreement")
+    monkeypatch.setattr(scribe, "connect_scribe", unexpected)
+    with client.websocket_connect(f"/api/v2/sessions/{session}/scribe") as ws:
+        ws.send_json({"type": "start", "source_id": "tab", "consent_confirmed": False})
+        assert ws.receive_json()["type"] == "error"
+
+
+def test_model_context_uses_capture_clock_and_refreshes_after_late_review(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app import store as store_module
+    from app.speech_schemas import TranscriptSegment
+
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now
+
+    class Transcriber:
+        def transcribe(self, window, source_id, segment_id, speaker, enable_coaching):
+            return TranscriptSegment(source_id=source_id, segment_id=segment_id, speaker=speaker,
+                                     text=source_id, is_final=True, start_ms=0, end_ms=100)
+
+    monkeypatch.setattr(store_module, "datetime", Clock)
+    monkeypatch.setenv("SALES_COPILOT_LLM_MODEL", "fixture")
+    contexts = []
+    def generate(endpoint, model, context):
+        contexts.append([t["text"] for t in context["turns"]])
+        return model_coaching.Advice(findings=[], suggested_reply=None)
+    monkeypatch.setattr(model_coaching, "generate", generate)
+    client = TestClient(create_app(Transcriber()))
+    session = client.post("/api/v1/sessions", json={"product": {"name": "Demo"}}).json()["session_id"]
+    path = "/api/v1/sessions/" + session
+    for source in ("opening", "question", "answer"):
+        now += timedelta(seconds=10)
+        with client.websocket_connect(path + "/audio") as ws:
+            ws.send_json({"type": "start", "source_id": source, "consent_confirmed": True})
+            assert ws.receive_json()["type"] == "audio_ready"
+            ws.send_bytes(b"\x20\x20" * (FRAME_BYTES // 2))
+            assert ws.receive_json()["type"] == "audio_ack"
+            ws.send_json({"type": "stop"})
+            assert ws.receive_json()["type"] == "transcript_processed"
+            assert ws.receive_json()["type"] == "audio_stopped"
+
+    def review(source, role):
+        result = client.post(path + "/transcripts/review", json=dict(source_id=source, segment_id="audio-1",
+                                                                      text=source, speaker=role))
+        return result.json()["turn"]["turn_id"]
+    review("answer", "salesperson")
+    target = review("question", "customer")
+    url = "/api/v2/sessions/" + session
+    assert client.post(url + "/analysis", json={"turn_id": target}).is_success
+    review("opening", "salesperson")
+    assert client.post(url + "/analysis", json={"turn_id": target}).is_success
+    assert contexts == [["question"], ["opening", "question"]]
+    assert [t["text"] for t in client.get(url).json()["turns"]] == ["opening", "question", "answer"]
+
+
+def test_capture_readiness_separates_blockers_from_optional_coaching(monkeypatch):
+    monkeypatch.setenv("SALES_COPILOT_EXTENSION_ORIGIN", "chrome-extension://demo")
+    monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
+    monkeypatch.delenv("SALES_COPILOT_LLM_MODEL", raising=False)
+    client = TestClient(create_app())
+    url = "/api/v2/capture/readiness?provider=scribe&extension_origin=chrome-extension://demo"
+    result = client.get(url).json()
+    assert len(result["blockers"]) == 1 and "ELEVENLABS_API_KEY" in result["blockers"][0]
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "fictional-key")
+    result = client.get(url).json()
+    assert result["blockers"] == [] and result["warnings"]
+    assert "fictional-key" not in str(result)
+    assert client.get(url.replace("demo", "different")).json()["blockers"]
+
+
+def test_saved_contribution_can_be_inspected_and_withdrawn_after_restart(conversation, monkeypatch, tmp_path):
+    client, session, (_, customer, _) = conversation
+    monkeypatch.setenv("SALES_COPILOT_EXAMPLES_DB", str(tmp_path / "feedback.sqlite"))
+    example = dict(example_id=str(uuid4()), turn_id=customer, excerpt="Edited quote",
+                   original_suggestion="Edited reply", correction="Ask a question", use_case="Demo",
+                   training_consent=True)
+    assert client.post(f"/api/v2/sessions/{session}/examples", json=example).is_success
+    restarted = TestClient(create_app())
+    url = "/api/v2/examples"
+    rows = restarted.get(url).json()
+    assert len(rows) == 1 and rows[0]["example"]["session_id"] == session
+    assert rows[0]["example"]["excerpt"] == "Edited quote"
+    assert restarted.delete(url + "/" + example["example_id"]).is_success
+    assert restarted.get(url).json() == []
+
+
+@pytest.mark.parametrize("base,root,cloud", [
+    (None, "http://127.0.0.1:11434/api", False),
+    ("https://inference.example/team/api/", "https://inference.example/team/api", False),
+    ("https://ollama.com", "https://ollama.com/api", True),
+])
+def test_readiness_and_analysis_share_ollama_endpoint(conversation, monkeypatch, base, root, cloud):
+    from io import BytesIO
+    from app import ollama
+
+    client, session, (_, target, _) = conversation
+    monkeypatch.setenv("SALES_COPILOT_LLM_MODEL", "demo")
+    if base:
+        monkeypatch.setenv("SALES_COPILOT_OLLAMA_BASE_URL", base)
+        monkeypatch.setenv("OLLAMA_API_KEY", "test-only")
+    else:
+        monkeypatch.delenv("SALES_COPILOT_OLLAMA_BASE_URL", raising=False)
+        monkeypatch.delenv("OLLAMA_API_KEY", raising=False)
+    urls = []
+
+    class Transport:
+        def open(self, req, timeout):
+            urls.append(req.full_url)
+            assert req.get_header("Authorization") == ("Bearer test-only" if base else None)
+            if req.get_method() == "GET":
+                return BytesIO(b'{"models":[{"name":"demo:latest"}]}')
+            body = json.loads(req.data)
+            assert body["stream"] is False
+            if cloud:
+                assert "format" not in body
+                assert "suggested_reply" in body["messages"][0]["content"]
+            else:
+                assert body["format"] == model_coaching.Advice.model_json_schema()
+            content = {"findings": [{"kind": "goal", "observation": "Wants trial",
+                                     "turn_id": target, "quote": "a trial"}], "suggested_reply": "Which features?"}
+            return BytesIO(json.dumps({"message": {"content": json.dumps(content)}}).encode())
+
+    monkeypatch.setattr(ollama, "build_opener", lambda handler: Transport())
+    assert client.get("/api/v2/capture/readiness", params={"provider": "scribe", "extension_origin": "demo"}).json()["warnings"] == []
+    response = client.post(f"/api/v2/sessions/{session}/analysis", json={"turn_id": target})
+    assert response.json()["advice"]["suggested_reply"] == "Which features?"
+    assert urls == [root + "/tags", root + "/chat"]
+
+
+def test_cloud_missing_key_reports_configuration_error(conversation, monkeypatch):
+    client, session, (_, target, _) = conversation
+    monkeypatch.setenv("SALES_COPILOT_OLLAMA_BASE_URL", "https://ollama.com/api")
+    monkeypatch.setenv("SALES_COPILOT_LLM_MODEL", "demo")
+    monkeypatch.delenv("OLLAMA_API_KEY", raising=False)
+    result = client.post(f"/api/v2/sessions/{session}/analysis", json={"turn_id": target})
+    assert result.status_code == 503
+    assert "OLLAMA_API_KEY" in result.json()["detail"]

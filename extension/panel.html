@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sales Copilot · Meet panel</title><link rel="stylesheet" href="capture.css"></head>
+<body><main class="panel">
+<header class="page-header"><div><span class="brand">Sales Copilot</span><h1>Meet coaching</h1></div></header>
+<p id="panel-status" role="status">Loading session…</p>
+<section class="card" id="review" hidden>
+  <h2>Review next turn</h2>
+  <form id="review-form">
+    <label>Transcript<textarea id="edit" required maxlength="2000" rows="4"></textarea></label>
+    <label>Speaker<select id="speaker" required><option value="">Choose speaker</option><option value="customer">Customer</option><option value="salesperson">Salesperson</option></select></label>
+    <button>Confirm turn</button>
+  </form>
+</section>
+<section class="card" id="latest" hidden>
+  <h2>Coaching</h2><blockquote id="customer"></blockquote>
+  <button id="analyze" class="secondary">Get coaching</button>
+  <p id="reply" aria-live="polite"></p><ul id="quotes"></ul>
+</section>
+<section class="card"><h2>Call transcript</h2>
+  <p id="panel-empty" class="muted">Final turns will appear here.</p>
+  <ol id="panel-transcript" class="turns" aria-label="Final transcript turns"></ol>
+</section>
+<a id="full" target="_blank" rel="noopener">Open session workspace</a>
+</main><script type="module" src="build/panel.js"></script></body>
+</html>

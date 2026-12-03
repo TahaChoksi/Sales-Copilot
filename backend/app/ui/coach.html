@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark"><meta name="description" content="Evidence-linked coaching for reviewed sales calls, run on your own machine.">
+<title>Call coaching · Sales Copilot</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23163b35'/%3E%3Cpath d='M8.5 17h17l-2.2 5.5h-17z' fill='%23c8eb8f'/%3E%3C/svg%3E">
+<link rel="preload" href="/workspace/assets/fonts/source-serif-4-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/workspace/assets/fonts/dm-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/workspace/assets/style.css">
+<script defer src="/workspace/assets/coach.js"></script></head>
+<body class="coach-page">
+<a class="skip" href="#main">Skip to the conversation</a>
+<header class="bar"><a class="brand" href="/" aria-label="Sales Copilot home"><span class="mark" aria-hidden="true"></span><span class="brand-name">Sales Copilot</span></a>
+<nav class="bar-links" aria-label="Workspace"><a href="/" aria-current="page">Coaching</a><a href="/baseline" aria-label="Rule-based workspace"><span class="long">Rule-based workspace</span><span class="short">Rules</span></a><button type="button" class="quiet" id="open-saved" aria-label="Saved examples"><span class="long">Saved examples</span><span class="short">Saved</span></button></nav>
+<details class="menu"><summary>Menu</summary><nav aria-label="Workspace"><a href="/" aria-current="page">Coaching</a><a href="/baseline">Rule-based workspace</a><a href="/?examples">Saved examples</a></nav></details></header>
+<main id="main">
+<form id="setup" class="setup sheet-grid">
+  <p class="notice" id="notice" role="alert" hidden></p>
+  <label class="title-field"><span class="eyebrow">Product name</span><input required maxlength="120" id="product" placeholder="What are you selling?" autocomplete="off"></label>
+  <label class="facts-field"><span class="label">Approved facts <span class="hint">One per line.</span></span>
+  <textarea id="facts" rows="4" placeholder="e.g. The monthly price is $20 per seat."></textarea></label>
+  <div class="setup-actions"><button class="primary">Start session</button><p class="hint" id="start-hint">Name the product to start.</p></div>
+  <p class="hint meet-hint">Captured in Google Meet? <a href="/workspace/voice-guide" target="_blank" rel="noopener">How to open a captured call</a></p>
+  <aside class="how" aria-label="How coaching works">
+    <figure class="specimen" aria-label="Example of a coached line">
+      <figcaption class="eyebrow">Example</figcaption>
+      <p class="spec-said"><mark data-kind="concern">That feels expensive</mark> for a team our size.</p>
+      <div class="spec-note" data-kind="concern"><p class="spec-kind"><span class="cite">1</span>Concern</p><p class="spec-quote">“That feels expensive”</p></div>
+      <p class="spec-label">Draft reply</p>
+      <p class="spec-reply"><span class="spec-eg" id="spec-eg">e.g. </span><span class="spec-fact is-sample" id="spec-fact">The monthly price is $20 per seat.</span><span class="spec-more" id="spec-more"></span><span class="spec-follow">Would that work for your team?</span></p>
+    </figure>
+    <p class="eyebrow">How it works</p>
+    <ol>
+      <li><b>Review the call.</b> Confirm each turn in the Meet extension, or type it here.</li>
+      <li><b>Pick a customer line.</b> The coach marks the exact words it relies on.</li>
+      <li><b>Use the draft, or correct it.</b> Replies use only your approved facts.</li>
+    </ol>
+  </aside>
+</form>
+<section id="session" class="sheet-grid" hidden aria-labelledby="name">
+  <header class="doc-head">
+    <p class="eyebrow" id="eyebrow"></p>
+    <h1 id="name"></h1>
+    <div class="doc-meta">
+      <details class="facts" id="facts-view"><summary id="facts-count"></summary><ul id="facts-list"></ul></details>
+      <button type="button" class="quiet" id="refresh"><span aria-hidden="true" class="icon-refresh"></span>Refresh turns from Meet</button>
+    </div>
+  </header>
+  <p class="disclosure" id="disclosure">When you coach a line, the model sees it, what came before it (up to 11 lines) and your approved facts. Nothing else is sent.</p>
+  <ol id="turns" class="script" aria-label="Reviewed conversation"></ol>
+  <form id="compose" class="composer">
+    <div class="who"><span class="role" id="composer-role">Customer</span><span class="num" id="composer-num">next</span></div>
+    <label class="composer-field"><span class="visually-hidden">Reviewed words</span><textarea id="words" required maxlength="2000" rows="2" placeholder="What did the customer say?" data-speaker="customer"></textarea></label>
+    <div class="composer-actions">
+      <fieldset class="who-toggle"><legend class="visually-hidden">Speaker</legend>
+        <label><input type="radio" name="role" value="customer" checked><span>Customer</span></label><label><input type="radio" name="role" value="salesperson"><span>You</span></label></fieldset>
+      <button class="primary" id="add-turn">Add turn</button>
+    </div>
+  </form>
+</section>
+</main>
+<p id="message" class="toast" role="status" aria-live="polite" popover="manual"></p>
+<p id="announce" class="visually-hidden" aria-live="polite"></p>
+<dialog id="feedback" class="sheet" aria-labelledby="feedback-title">
+  <form id="contribute" method="dialog">
+    <header class="sheet-head"><h2 id="feedback-title">Correct this reply</h2><button type="button" class="close" data-close aria-label="Close">×</button></header>
+    <p class="hint sheet-intro">Remove anything that identifies a person from the excerpt and the original reply. Only what's in these boxes is saved, on this computer.</p>
+    <label>Customer excerpt<textarea id="excerpt" required maxlength="2000" rows="3"></textarea></label>
+    <label>Original reply<textarea id="original" maxlength="2000" rows="3"></textarea></label>
+    <label>What should the coach have said?<textarea id="correction" required maxlength="2000" rows="3"></textarea></label>
+    <label>What did you need from the coach on this call?<textarea id="use-case" required maxlength="2000" rows="2" placeholder="Handling a price objection"></textarea></label>
+    <label class="check"><input type="checkbox" id="agree" required><span>I have participant permission to contribute this reviewed example for training.<span class="hint field-hint" id="save-hint">Save unlocks once the correction, the purpose and this box are filled in.</span></span></label>
+    <div class="sheet-actions"><button class="primary" value="save" id="save-example" disabled>Save local example</button></div>
+  </form>
+</dialog>
+<dialog id="saved" class="sheet" aria-labelledby="saved-title">
+  <header class="sheet-head"><h2 id="saved-title" tabindex="-1">Saved examples</h2><button type="button" class="close" data-close aria-label="Close">×</button></header>
+  <p class="hint" id="saved-hint">Examples saved on this computer. Withdrawing removes the local copy; files you already downloaded aren't affected.</p>
+  <div id="examples" class="examples"></div>
+  <div class="sheet-actions"><button class="primary" id="export-examples" hidden disabled>Download selected</button></div>
+</dialog>
+</body></html>

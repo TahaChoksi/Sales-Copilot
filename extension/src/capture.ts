@@ -11,11 +11,15 @@ $("origin").textContent = `Backend capture origin setting: ${location.origin}`;
 type Speaker = "customer" | "salesperson" | null;
 type WordGap = {start_ms: number; end_ms: number; duration_ms: number};
 type RecordEvent = {
+  reviewed_text: string | null;
   segment: {source_id: string; segment_id: string; text: string; review_required: boolean; speaker: Speaker};
   gaps: WordGap[];
-  turn: {analysis: {recommendation: {suggested_response: string; supporting_facts: string[]} | null}} | null;
+  turn: {turn_id: string; text: string; speaker: Speaker;
+    analysis: {recommendation: {suggested_response: string; supporting_facts: string[]} | null}} | null;
 };
+type AudioLabel = "Meeting tab" | "Microphone";
 type Source = {stream: MediaStream; socket: WebSocket; context?: AudioContext;
+  label: AudioLabel;
   playback?: AudioContext;
   worklet?: AudioWorkletNode; source?: MediaStreamAudioSourceNode; stopped: Promise<boolean>;
   finish: (confirmed: boolean) => void; flushed?: () => void; sent: number; acknowledgedMs: number};
@@ -24,31 +28,101 @@ let sessionId: string | null = null;
 let stopping = false;
 let captureError: string | null = null;
 
+function meetingKey(): string {
+  const query = new URLSearchParams(location.search);
+  return "meeting:" + query.get("tab") + ":" + (query.get("meeting") || "");
+}
+
+function meetingTabId(): number {
+  return Number(new URLSearchParams(location.search).get("tab"));
+}
+
+async function attachSession(id: string): Promise<void> {
+  sessionId = id;
+  $<HTMLAnchorElement>("workspace-link").href = API + "/coach?session=" + encodeURIComponent(id);
+  try {
+    await chrome.sidePanel.setOptions({tabId: meetingTabId(), enabled: true,
+      path: "panel.html?session=" + encodeURIComponent(id)});
+    $<HTMLButtonElement>("panel").disabled = false;
+  } catch {
+    $<HTMLButtonElement>("panel").disabled = true;
+    $("readiness").textContent += " Open the workspace to view coaching; the Meet panel is unavailable.";
+  }
+}
+
+async function restoreSession(): Promise<void> {
+  const key = meetingKey();
+  const id = (await chrome.storage.session.get(key))[key];
+  if (typeof id !== "string") return;
+  const path = API + "/api/v1/sessions/" + encodeURIComponent(id);
+  const response = await fetch(path, {signal: AbortSignal.timeout(5000)});
+  if (response.status === 404) { await chrome.storage.session.remove(key); return; }
+  if (!response.ok) throw Error("Cannot restore the previous session.");
+  const session = await response.json();
+  if (session.status !== "active") { await chrome.storage.session.remove(key); return; }
+  const history = await fetch(path + "/transcripts", {signal: AbortSignal.timeout(5000)});
+  if (!history.ok) throw Error("Cannot restore the review queue.");
+  await attachSession(id);
+  $<HTMLInputElement>("product").value = session.product.name;
+  $<HTMLTextAreaElement>("facts").value = session.product.facts.join("\n");
+  $<HTMLInputElement>("product").disabled = $<HTMLTextAreaElement>("facts").disabled = true;
+  for (const record of (await history.json()).segments) {
+    if (record.segment.is_final) showTranscript(record, "Saved turn");
+  }
+  endButton.disabled = false;
+  statusElement.textContent = "Previous session restored. Review pending turns or start capture again.";
+}
+
+async function checkReadiness(): Promise<void> {
+  const query = new URLSearchParams({provider: $<HTMLSelectElement>("provider").value,
+    extension_origin: location.origin});
+  let response;
+  try { response = await fetch(API + "/api/v2/capture/readiness?" + query, {signal: AbortSignal.timeout(5000)}); }
+  catch { throw Error("Start the local backend on port 8000, then retry capture. See Connection details for your extension origin."); }
+  if (!response.ok) throw Error("Update and restart the local backend, then retry capture.");
+  const {blockers, warnings} = await response.json();
+  $("readiness").textContent = warnings.join(" ");
+  if (blockers.length) throw Error(blockers.join(" "));
+}
+
 function append(id: string, text: string): void {
   const item = document.createElement("li");
   item.textContent = text; // Transcript and product facts never become HTML.
   $(id).append(item);
 }
 
-async function post(path: string, data: unknown = {}): Promise<Record<string, unknown>> {
+async function post(path: string, data: unknown = {}, timeoutMs = 10000): Promise<Record<string, unknown>> {
   const response = await fetch(API + path, {method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(data), signal: AbortSignal.timeout(10000)});
-  if (!response.ok) throw new Error("The local API rejected the request. Check the session and product facts.");
+    body: JSON.stringify(data), signal: AbortSignal.timeout(timeoutMs)});
+  if (!response.ok) {
+    const detail = (await response.json()).detail;
+    throw new Error(typeof detail === "string" ? detail : "Check the submitted session or product fields.");
+  }
   return await response.json() as Record<string, unknown>;
 }
 
 function showTranscript(data: RecordEvent, label: string): void {
-  let text = `${label} (${data.segment.speaker ?? "unknown speaker"}): ${data.segment.text}`;
-  if (data.segment.review_required || !data.segment.speaker) text += "\nReview required — coaching withheld.";
-  const recommendation = data.turn?.analysis.recommendation;
-  if (recommendation) {
-    text += `\nSuggestion: ${recommendation.suggested_response}`;
-    for (const fact of recommendation.supporting_facts) text += `\nSupplied fact: ${fact}`;
+  const item = document.createElement("li");
+  const heading = document.createElement("strong");
+  const transcript = document.createElement("p");
+  const isScribe = data.segment.segment_id.startsWith("scribe-");
+  function display({turn, reviewed_text}: RecordEvent) {
+    let status = "Needs review";
+    if (turn) status = reviewed_text != null ? "Confirmed" : "Processed automatically";
+    heading.textContent = [label, (turn?.speaker ?? data.segment.speaker) || "Unknown speaker",
+      status].join(" · ");
+    transcript.textContent = turn?.text ?? data.segment.text;
+    const advice = isScribe ? null : turn?.analysis?.recommendation;
+    if (advice) transcript.textContent += "\n\nSuggestion: " + advice.suggested_response
+      + advice.supporting_facts.map(fact => "\nSupplied fact: " + fact).join("");
   }
-  append("transcripts", text);
+  display(data);
+  item.append(heading, transcript);
   if (!data.turn && sessionId) {
     const reviewSessionId = sessionId;
-    const item = document.createElement("li");
+    const editor = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "Review turn";
     const labelElement = document.createElement("label");
     labelElement.textContent = "Check or correct this transcript before analysis";
     const input = document.createElement("textarea");
@@ -71,15 +145,26 @@ function showTranscript(data: RecordEvent, label: string): void {
         source_id: data.segment.source_id, segment_id: data.segment.segment_id,
         text: input.value, speaker: speakerSelect.value,
       }).then((record) => {
-        input.disabled = true; speakerSelect.disabled = true;
         const reviewed = record as unknown as RecordEvent;
-        const suggestion = reviewed.turn?.analysis.recommendation;
-        append("transcripts", `Reviewed ${speakerSelect.value}: ${input.value}`
-          + (suggestion ? `\nSuggestion: ${suggestion.suggested_response}` : "\nNo recommendation."));
+        display(reviewed);
+        editor.hidden = true;
+        if (isScribe && reviewed.turn && speakerSelect.value === "customer") {
+          const coaching = document.createElement("p");
+          coaching.textContent = "Getting coaching…";
+          item.append(coaching);
+          void post(`/api/v2/sessions/${reviewSessionId}/analysis`,
+            {turn_id: reviewed.turn.turn_id}, 100000).then(result => {
+            const advice = result.advice as {suggested_reply: string | null; findings: {quote: string}[]};
+            coaching.textContent = (advice.suggested_reply || "No suggested reply.")
+              + advice.findings.map(f => "\nEvidence: " + f.quote).join("");
+          }).catch(() => { coaching.textContent = "Model coaching unavailable. Retry this turn in the workspace."; });
+        }
       }).catch(() => { button.disabled = false; statusElement.textContent = "Review could not be applied. The session may have ended or this transcript was already analysed."; });
     };
-    item.append(labelElement, speakerLabel, button); $("transcripts").append(item);
+    editor.append(summary, labelElement, speakerLabel, button); item.append(editor);
   }
+  $("empty-transcript").hidden = true;
+  $("transcripts").append(item);
   for (const gap of data.gaps) append("pauses", `${label}: estimated word gap ${gap.duration_ms} ms (${gap.start_ms}–${gap.end_ms} ms).`);
 }
 
@@ -89,11 +174,19 @@ function fail(message: string): void {
   void stopCapture();
 }
 
-async function connectSource(stream: MediaStream, role: Speaker, label: string, playback?: AudioContext): Promise<void> {
-  const socket = new WebSocket(`${WS}/api/v1/sessions/${sessionId}/audio`);
+function sourceStatus(label: AudioLabel, text: string): void {
+  $(label === "Microphone" ? "level-mic" : "level-tab").textContent = text;
+}
+
+async function connectSource(stream: MediaStream, role: Speaker, label: AudioLabel, playback?: AudioContext): Promise<void> {
+  const scribe = $<HTMLSelectElement>("provider").value === "scribe";
+  const path = scribe ? `/api/v2/sessions/${sessionId}/scribe` : `/api/v1/sessions/${sessionId}/audio`;
+  const socket = new WebSocket(WS + path);
+  const partial = $(label === "Microphone" ? "partial-mic" : "partial-tab");
   let finish!: (confirmed: boolean) => void;
   const stopped = new Promise<boolean>((resolve) => { finish = resolve; });
-  const source: Source = {stream, socket, stopped, finish, playback, sent: 0, acknowledgedMs: 0};
+  sourceStatus(label, "Connecting…");
+  const source: Source = {stream, socket, stopped, finish, playback, label, sent: 0, acknowledgedMs: 0};
   sources.push(source);
   const ready = new Promise<void>((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error("The local transcription service did not become ready.")), 15000);
@@ -103,8 +196,18 @@ async function connectSource(stream: MediaStream, role: Speaker, label: string, 
     socket.onmessage = (event) => {
       const message = JSON.parse(event.data as string);
       if (message.type === "audio_ready") { clearTimeout(timeout); resolve(); }
-      if (message.type === "audio_ack") source.acknowledgedMs = message.received_ms as number;
-      if (message.type === "transcript_processed") showTranscript(message.data as RecordEvent, label);
+      if (message.type === "audio_ack") {
+        const received = message.received_ms as number;
+        if (Math.floor(received / 1000) !== Math.floor(source.acknowledgedMs / 1000)) {
+          sourceStatus(label, `Streaming · ${Math.floor(received / 1000)}s sent`);
+        }
+        source.acknowledgedMs = received;
+      }
+      if (message.type === "partial_transcript") partial.textContent = message.text ? label + " · " + message.text : "";
+      if (message.type === "transcript_processed") {
+        partial.textContent = "";
+        showTranscript(message.data as RecordEvent, label);
+      }
       if (message.type === "audio_pause") {
         const data = message.data as WordGap;
         append("pauses", `${label}: measured low-energy interval ${data.duration_ms} ms (${data.start_ms}–${data.end_ms} ms).`);
@@ -112,8 +215,16 @@ async function connectSource(stream: MediaStream, role: Speaker, label: string, 
       if (message.type === "audio_stopped") source.finish(true);
       if (message.type === "error") {
         clearTimeout(timeout);
-        const error = new Error(`Local audio service: ${String(message.code)}. Stop and review capture.`);
-        reject(error); fail(error.message);
+        const recovery: Record<string, string> = {
+          scribe_auth_error: "Check the ElevenLabs key and its speech recognition permissions.",
+          scribe_quota_exceeded: "Check your ElevenLabs quota or switch to local transcription.",
+          scribe_rate_limited: "ElevenLabs is rate limiting capture. Wait before restarting.",
+          scribe_unaccepted_terms: "Review Scribe terms in the ElevenLabs dashboard.",
+          scribe_session_time_limit_exceeded: "Scribe reached its session limit. Resume with a new stream.",
+        };
+        const error = new Error(recovery[message.code] || `Audio service: ${String(message.code)}. Review capture and retry.`);
+        reject(error);
+        if (!stopping && sources.includes(source)) fail(error.message);
       }
     };
     socket.onerror = () => {
@@ -122,7 +233,9 @@ async function connectSource(stream: MediaStream, role: Speaker, label: string, 
       if (!stopping && sources.includes(source)) fail("Audio connection failed. Capture stopped.");
     };
     socket.onclose = () => {
-      clearTimeout(timeout); source.finish(false);
+      clearTimeout(timeout);
+      if (sources.includes(source)) partial.textContent = "";
+      source.finish(false);
       reject(new Error("Audio service closed before becoming ready."));
       if (!stopping && sources.includes(source)) fail("Audio connection closed unexpectedly. Capture stopped; pending audio may be incomplete.");
     };
@@ -149,6 +262,7 @@ async function connectSource(stream: MediaStream, role: Speaker, label: string, 
   worklet.connect(silent).connect(context.destination);
   for (const track of stream.getTracks()) track.onended = () => fail("An audio source ended. Capture stopped.");
   await context.resume();
+  if (context.state !== "running") throw new Error(`${label} audio could not start. Restart capture in Chrome.`);
 }
 
 async function stopCapture(): Promise<void> {
@@ -176,10 +290,12 @@ async function stopCapture(): Promise<void> {
       captureError ??= "Final transcription was not confirmed. Review the last transcript.";
     }
     source.socket.close();
+    sourceStatus(source.label, `Stopped · ${Math.floor(source.acknowledgedMs / 1000)}s sent`);
   }));
   sources.length = 0;
   form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input,select,textarea")
     .forEach((input) => { input.disabled = Boolean(sessionId) && ["product", "facts"].includes(input.id); });
+  $<HTMLInputElement>("consent").checked = false;
   endButton.disabled = !sessionId;
   startButton.disabled = false; stopping = false;
   statusElement.textContent = captureError ?? "Audio stopped. Review transcripts, then end the session. History remains in memory until the server restarts.";
@@ -196,7 +312,10 @@ form.addEventListener("submit", (event) => {
     let playback: AudioContext | undefined;
     try {
       if (!$<HTMLInputElement>("consent").checked) throw new Error("Confirm participant agreement first.");
-      const tabId = Number(new URLSearchParams(location.search).get("tab"));
+      form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input,select,textarea")
+        .forEach((input) => { input.disabled = true; });
+      await checkReadiness();
+      const tabId = meetingTabId();
       const current = await chrome.tabs.getCurrent();
       if (!Number.isInteger(tabId) || tabId <= 0 || !current.id) throw new Error("Open capture by clicking the extension on the Google Meet tab.");
       const id = await chrome.tabCapture.getMediaStreamId({targetTabId: tabId, consumerTabId: current.id});
@@ -213,22 +332,29 @@ form.addEventListener("submit", (event) => {
       const facts = $<HTMLTextAreaElement>("facts").value.split("\n").map((fact) => fact.trim()).filter(Boolean);
       if (!sessionId) {
         const session = await post("/api/v1/sessions", {product: {name: $<HTMLInputElement>("product").value, facts}});
-        sessionId = session.session_id as string;
-        $<HTMLAnchorElement>("workspace-link").href = API + "/?session=" + encodeURIComponent(sessionId);
+        const id = session.session_id as string;
+        await chrome.storage.session.set({[meetingKey()]: id});
+        $("transcripts").replaceChildren();
+        $("pauses").replaceChildren();
+        $("empty-transcript").hidden = false;
+        await attachSession(id);
       }
       const role = $<HTMLSelectElement>("remote-role").value as Speaker | "";
+      if (!microphone) sourceStatus("Microphone", "Off · your voice is excluded");
       await connectSource(tabStream, role || null, "Meeting tab", playback);
       if (microphone) await connectSource(microphone, "salesperson", "Microphone");
       if (stopping || captureError) throw new Error("Capture startup was interrupted.");
       form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input,select,textarea")
         .forEach((input) => { input.disabled = true; });
       stopButton.disabled = false;
-      statusElement.textContent = "Capturing audio locally. Keep this tab open. Only explicitly assigned speakers can receive coaching.";
+      statusElement.textContent = "Capture is running. Keep this tab open while you are in Meet.";
     } catch (error) {
       tabStream?.getTracks().forEach((track) => track.stop());
       microphone?.getTracks().forEach((track) => track.stop());
       if (playback && playback.state !== "closed") await playback.close();
-      captureError = error instanceof Error ? error.message : "Capture failed.";
+      captureError = error instanceof DOMException && error.name === "NotAllowedError"
+        ? "Audio permission was denied. Allow the requested source in Chrome or turn off the microphone and retry."
+        : error instanceof Error ? error.message : "Capture failed.";
       await stopCapture();
     }
   })();
@@ -237,7 +363,10 @@ stopButton.addEventListener("click", () => { void stopCapture(); });
 endButton.addEventListener("click", () => {
   if (!sessionId || sources.length) return;
   endButton.disabled = true;
-  void post(`/api/v1/sessions/${sessionId}/end`).then(() => {
+  void post(`/api/v1/sessions/${sessionId}/end`).then(async () => {
+    await chrome.storage.session.remove(meetingKey());
+    await chrome.sidePanel.setOptions({tabId: meetingTabId(), enabled: false}).catch(() => {});
+    $<HTMLButtonElement>("panel").disabled = true;
     sessionId = null;
     $<HTMLInputElement>("product").disabled = false; $<HTMLTextAreaElement>("facts").disabled = false;
     document.querySelectorAll<HTMLButtonElement>(".review").forEach((button) => { button.disabled = true; });
@@ -248,4 +377,17 @@ window.addEventListener("pagehide", () => {
   // Closing the page stops devices immediately. An abrupt close cannot reliably
   // finish a final transcript or end the session; use the Stop button normally.
   for (const source of sources) { source.stream.getTracks().forEach((track) => track.stop()); source.socket.close(); }
+});
+
+$("panel").addEventListener("click", () => {
+  void chrome.sidePanel.open({tabId: meetingTabId()}).catch(() => {
+    statusElement.textContent = "Could not open the Meet panel. Open the workspace to review coaching.";
+  });
+});
+
+window.addEventListener("DOMContentLoaded", () => {
+  startButton.disabled = true;
+  void restoreSession().then(() => { startButton.disabled = false; }).catch(() => {
+    statusElement.textContent = "Could not restore the previous session. Start the backend and reload this page.";
+  });
 });

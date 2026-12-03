@@ -1,0 +1,20 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>D · Prompter</title><link rel="stylesheet" href="fonts.css"><style>
+:root{--forest:#102b26;--ink:#eef7ef;--muted:#9cb5aa;--lime:#c8eb8f}
+body{background:var(--forest);color:var(--ink);font:15px/1.5 "DM Sans",sans-serif;min-height:100vh;display:flex;flex-direction:column}
+.pips{display:flex;gap:6px;padding:22px 56px}.pip{flex:1;height:6px;border-radius:3px;background:#24443b}.pip.c{background:#3e6a5c}.pip.on{background:var(--lime)}
+.lab{font:500 11px "DM Mono";letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+main{flex:1;padding:40px 56px;display:grid;grid-template-columns:1.2fr 1fr;gap:64px;align-items:center}
+.said{font:300 52px/1.12 "Source Serif 4",serif;letter-spacing:-.02em;margin:18px 0}
+.said mark{background:none;color:var(--lime);font-style:italic}
+.reply{background:#183a33;border-radius:24px;padding:32px}
+.reply p{font:500 24px/1.4 "DM Sans";margin:14px 0 22px;letter-spacing:-.01em}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:24px}.chip{border:1px solid #2f5248;border-radius:99px;padding:6px 12px;font-size:13px;color:var(--muted)}.chip b{color:var(--lime);font:500 11px "DM Mono";margin-right:6px;text-transform:uppercase}
+.btn{font:600 14px "DM Sans";border:0;border-radius:99px;padding:11px 18px;background:var(--lime);color:var(--forest)}
+.nav{display:flex;justify-content:space-between;padding:0 56px 26px;color:var(--muted);font:400 12px "DM Mono"}
+</style></head><body>
+<div class="pips"><span class="pip"></span><span class="pip c"></span><span class="pip"></span><span class="pip c"></span><span class="pip"></span><span class="pip c"></span><span class="pip"></span><span class="pip c on"></span></div>
+<main><div><div class="lab">Customer said · turn 8 of 8</div><div class="said"><mark>Honestly that feels expensive</mark> for a studio our size. We're a small team.</div>
+<div class="chips"><span class="chip"><b>Concern</b>price, after hearing $20/seat</span><span class="chip"><b>Goal</b>stop double-booking</span><span class="chip"><b>Asked</b>Google Calendar sync</span></div></div>
+<div class="reply"><div class="lab">You could say</div><p>That's fair. The monthly price is $20 per seat. If it removes even two double-bookings a month, does that cover it for your team?</p><button class="btn">Copy line</button></div></main>
+<div class="nav"><span>← previous customer turn</span><span>Kiln &amp; Co. booking · mock-coach</span><span>full transcript ↓</span></div>
+</body></html>

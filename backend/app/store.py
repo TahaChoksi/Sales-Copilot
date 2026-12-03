@@ -6,10 +6,11 @@ This is intentionally not a production datastore and has no user authentication.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from threading import RLock
 from uuid import uuid4
 
+from app.audio import FRAME_MS
 from app.state import conversation_state
 from app.coaching import recommend
 from app.detection import detect
@@ -43,6 +44,7 @@ class _Session:
     transcripts: dict[tuple[str, str], TranscriptRecord] = field(default_factory=dict)
     source_positions: dict[str, tuple[int, int | None]] = field(default_factory=dict)
     audio_sources: set[str] = field(default_factory=set)
+    source_starts: dict[str, datetime] = field(default_factory=dict)
     audio_pauses: list[AudioPause] = field(default_factory=list)
 
     def snapshot(self) -> SessionView:
@@ -126,6 +128,27 @@ class SessionStore:
             if source_id in session.audio_sources or source_id in session.source_positions:
                 raise TranscriptConflict("Use a new source ID for each continuous capture")
             session.audio_sources.add(source_id)
+
+    def first_audio_frame(self, session_id: str, source_id: str) -> None:
+        # Both providers receive the same 100 ms frames on the local server.
+        # Anchor at first frame arrival so provider startup time is excluded.
+        with self._lock:
+            session = self._get(session_id)
+            session.source_starts.setdefault(source_id, datetime.now(timezone.utc) - timedelta(milliseconds=FRAME_MS))
+
+    def read_speaking_order(self, session_id: str) -> SessionView:
+        with self._lock:
+            session = self._get(session_id)
+            view = session.snapshot()
+            completed = {}
+            for record in session.transcripts.values():
+                segment = record.segment
+                origin = session.source_starts.get(segment.source_id)
+                if record.turn and origin is not None:
+                    completed[record.turn.turn_id] = origin + timedelta(milliseconds=segment.end_ms)
+            view.turns.sort(key=lambda turn: completed.get(turn.turn_id, turn.received_at))
+            view.state = conversation_state(view.turns)
+            return view
 
     def add_audio_pause(self, session_id: str, pause: AudioPause) -> None:
         with self._lock:
