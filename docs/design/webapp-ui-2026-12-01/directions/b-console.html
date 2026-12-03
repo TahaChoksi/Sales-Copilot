@@ -1,0 +1,40 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>B · Console</title><link rel="stylesheet" href="fonts.css"><style>
+:root{--bg:#0e1a17;--panel:#14241f;--raise:#1b2f29;--ink:#e8f3ee;--muted:#8fa79d;--line:#24382f;--acc:#9be3c4;--lime:#c8eb8f}
+body{background:var(--bg);color:var(--ink);font:14px/1.45 "DM Sans",sans-serif;height:100vh;display:grid;grid-template-columns:300px 1fr 340px;grid-template-rows:48px 1fr}
+.top{grid-column:1/4;display:flex;align-items:center;gap:12px;padding:0 18px;border-bottom:1px solid var(--line);font-weight:650}
+.top .k{margin-left:auto;font:400 12px "DM Mono";color:var(--muted)}
+kbd{font:500 11px "DM Mono";border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 5px;color:var(--muted)}
+.rail{border-right:1px solid var(--line);overflow:auto;padding:10px}
+.row{display:grid;grid-template-columns:28px 1fr;gap:8px;padding:9px 10px;border-radius:9px;color:var(--muted);font-size:13px}
+.row b{font:500 11px "DM Mono";color:#5d766b;padding-top:2px}.row.c{color:var(--ink)}.row.on{background:var(--raise);box-shadow:inset 2px 0 var(--acc)}
+.row span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.center{padding:48px 56px;overflow:auto}
+.lab{font:500 11px "DM Mono";letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+blockquote{font:400 34px/1.25 "Source Serif 4",serif;margin:14px 0 36px;letter-spacing:-.015em}
+.f{display:grid;grid-template-columns:110px 1fr;gap:12px;padding:14px 0;border-top:1px solid var(--line)}
+.f .q{color:var(--muted);font-family:"Source Serif 4";font-style:italic;margin-top:4px}
+.tag{font:500 11px "DM Mono";color:var(--bg);background:var(--acc);border-radius:5px;padding:2px 7px;justify-self:start;text-transform:uppercase}
+.tag.w{background:#f2c46b}.tag.q{background:#a9c6ff}
+.insp{border-left:1px solid var(--line);padding:24px;background:var(--panel)}
+.reply{font-size:17px;line-height:1.5;margin:12px 0 18px}
+.btn{font:600 13px "DM Sans";border:0;border-radius:8px;padding:9px 14px;background:var(--acc);color:var(--bg)}.btn.g{background:var(--raise);color:var(--ink)}
+.stat{margin-top:28px;display:grid;gap:8px;font:400 12px "DM Mono";color:var(--muted)}
+</style></head><body>
+<div class="top">Sales Copilot <span style="color:var(--muted);font-weight:400">/ Kiln &amp; Co. booking</span><span class="k"><kbd>J</kbd> <kbd>K</kbd> move · <kbd>A</kbd> analyze · <kbd>C</kbd> copy</span></div>
+<div class="rail">
+<div class="row"><b>01</b><span>Thanks for making time, Priya. What made you look at booking software this month?</span></div>
+<div class="row c"><b>02</b><span>Our goal is to stop double-booking the pottery studio. We lost two private sessions last month.</span></div>
+<div class="row"><b>03</b><span>That's painful. How are bookings handled today?</span></div>
+<div class="row c"><b>04</b><span>A shared spreadsheet and a lot of texting. Does it sync with Google Calendar?</span></div>
+<div class="row"><b>05</b><span>Yes, two-way sync with Google Calendar is included on every plan.</span></div>
+<div class="row c"><b>06</b><span>Okay, that helps. How much does it cost for three instructors?</span></div>
+<div class="row"><b>07</b><span>The monthly price is $20 per seat, so $60 a month for your three instructors.</span></div>
+<div class="row c on"><b>08</b><span>Honestly that feels expensive for a studio our size. We're a small team.</span></div>
+</div>
+<div class="center"><div class="lab">Customer · turn 08</div><blockquote>Honestly that feels expensive for a studio our size. We're a small team.</blockquote>
+<div class="f"><span class="tag w">Concern</span><div>Price is the blocker, raised right after the per-seat rate.<div class="q">“Honestly that feels expensive for a studio our size.” · 08</div></div></div>
+<div class="f"><span class="tag">Goal</span><div>Names the outcome they're buying for.<div class="q">“Our goal is to stop double-booking the pottery studio.” · 02</div></div></div>
+<div class="f"><span class="tag q">Question</span><div>Wants a specific detail before deciding.<div class="q">“Does it sync with Google Calendar?” · 04</div></div></div></div>
+<div class="insp"><div class="lab">Suggested reply</div><div class="reply">That's fair. The monthly price is $20 per seat. If it removes even two double-bookings a month, does that cover it for your team?</div><button class="btn">Copy <kbd style="color:var(--bg);border-color:#0e1a1744">C</kbd></button> <button class="btn g">Improve</button>
+<div class="stat"><span>model · mock-coach:preview</span><span>sentiment · not configured</span><span>context · last 12 turns + 3 facts</span></div></div>
+</body></html>

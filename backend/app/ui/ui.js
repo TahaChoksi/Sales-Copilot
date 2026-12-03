@@ -1,6 +1,6 @@
 "use strict";
 const $ = id => document.getElementById(id);
-const nice = value => value.replaceAll("_", " ");
+const nice = value => { const text = value.replaceAll("_", " "); return text.charAt(0).toUpperCase() + text.slice(1); };
 const node = (tag, text) => Object.assign(document.createElement(tag), {textContent:text});
 let session = null, selected = null, working = false;
 const batch = [];
@@ -21,7 +21,7 @@ function controls() {
   $("score-batch").disabled = !batch.length;
   $("segment-text").disabled = !active;
   $("segment").querySelector("button").disabled = !active;
-  $("load-voice").disabled = !session;
+  $("load-voice").disabled = !session; $("load-voice").hidden = !session;
   $("voice-session").textContent = session ? session.product.name+" · "+session.status : "Start a conversation or open a session to review transcripts.";
 }
 async function task(fn) {
@@ -37,18 +37,38 @@ const product = () => session?.product ?? {name:$("product").value, facts:$("fac
 function field(container, title, value) {
   container.append(node("dt",title),node("dd",value));
 }
+const headline = a => a.objections.length ? nice(a.objections.map(o => o.replaceAll("_", " ")).join(" and ")) + " objection" : a.buying_signal === "neutral" ? "No buying signal" : nice(a.buying_signal);
+const who = s => s === "salesperson" ? "You" : "Customer";
 function showCoach(analysis, title="Selected turn") {
-  const box=$("coach"); box.replaceChildren();
+  wsLink(null);const box=$("coach"); box.replaceChildren();
   if(!analysis){box.textContent="Select a turn to inspect its signal and recommendation.";return;}
-  box.append(node("small",title+" · "+analysis.engine),node("h3",nice(analysis.buying_signal)));
+  box.append(node("small",title+" · "+analysis.engine),node("h3",headline(analysis)));
   const facts=node("dl","");
-  field(facts,"Objections",analysis.objections.map(nice).join(", ") || "None detected");
-  field(facts,"Evidence",analysis.evidence.join(" · ") || "No text matched a rule.");
+  const ruleLine=node("p",analysis.buying_signal === "neutral" ? "No buying signal matched." : nice(analysis.buying_signal) + " matched a buying-signal rule.");ruleLine.className="rule-line";box.append(ruleLine);
   box.append(facts);
+  // The words the rule matched, numbered like the highlight they point to in the transcript.
+  const kind=analysis.objections.length?"concern":"question";
+  analysis.evidence.filter(Boolean).forEach((w,i)=>{
+    const p=node("p","");p.className="from";p.tabIndex=0;p.dataset.n=i+1;p.dataset.kind=kind;
+    const pin=node("span",String(i+1));pin.className="cite";
+    const m=node("mark",w);m.dataset.kind=kind;
+    const q=node("span","");q.append("from “",m,"”");p.append(pin,q);box.insertBefore(p,facts);
+  });
+  if(!analysis.evidence.length)box.insertBefore(Object.assign(node("p","No text matched a rule."),{className:"hint"}),facts);
   const rec=analysis.recommendation;
   if(!rec){box.append(node("p","No coaching suggestion for this turn."));return;}
   box.append(node("h3",nice(rec.action)),node("blockquote",rec.suggested_response),node("p",rec.rationale));
   if(rec.supporting_facts.length){box.append(node("h3","Supporting facts"));rec.supporting_facts.forEach(f=>box.append(node("p",f)));}
+}
+// The rule's evidence, marked in the turn the way the coach page marks a model's quotes.
+function marked(text, analysis){
+  const words=analysis.evidence.filter(Boolean).sort((a,b)=>b.length-a.length);
+  const kind=analysis.objections.length?"concern":analysis.buying_signal==="neutral"?"":"question";
+  const out=[];let rest=text;
+  for(const w of words){const at=rest.toLowerCase().indexOf(w.toLowerCase());if(at<0||!kind)continue;
+    const mk=Object.assign(document.createElement("mark"),{textContent:rest.slice(at,at+w.length)});mk.dataset.kind=kind;mk.dataset.n=analysis.evidence.indexOf(w)+1;
+    out.push(rest.slice(0,at),mk);rest=rest.slice(at+w.length);}
+  out.push(rest);return out;
 }
 function render() {
   controls(); $("history").replaceChildren(); $("sessionId").value=session?.session_id || "";
@@ -57,17 +77,26 @@ function render() {
   if(!session){showCoach(null);notes.textContent="Start a session to track goals, questions and concerns.";return;}
   const lookup=new Map(session.turns.map(t=>[t.turn_id,t.text]));
   for(const t of session.turns){
-    const b=node("button",nice(t.speaker)+" · "+nice(t.analysis.buying_signal)+"\n"+t.text);
-    b.className="turn";b.setAttribute("aria-pressed",String(t.turn_id===selected));b.onclick=()=>{selected=t.turn_id;render();};$("history").append(b);
+    const tag=headline(t.analysis);const b=node("button","");
+    const label=Object.assign(document.createElement("span"),{className:"label",textContent:who(t.speaker)+(tag==="No buying signal"?"":" · "+tag)});
+    const body=marked(t.text,t.analysis);
+    body.filter(x=>x.dataset).forEach(mk=>{const pin=node("span",mk.dataset.n);pin.className="cite";pin.dataset.kind=mk.dataset.kind;label.append(" ",pin);});
+    b.append(label,...body);
+    b.className="turn";b.dataset.speaker=t.speaker;b.setAttribute("aria-pressed",String(t.turn_id===selected));b.onclick=()=>{selected=t.turn_id;render();};$("history").append(b);
   }
-  const state=session.state, dl=node("dl","");
-  field(dl,"Product",session.product.name);
-  field(dl,"Approved facts",session.product.facts.join(" · ") || "None supplied");
-  field(dl,"Observed concerns",state.observed_objections.map(nice).join(", ") || "None recorded");
-  field(dl,"Customer goals",state.goal_turn_ids.map(id=>lookup.get(id)).join(" · ") || "None recorded");
-  field(dl,"Answered questions",state.answered_questions.map(q=>[q.question_turn_id,q.answer_turn_id,q.confirmation_turn_id].map(id=>lookup.get(id)).join(" → ")).join(" · ") || "None confirmed");
-  field(dl,"Resolved concerns",state.resolved_concerns.map(r=>nice(r.objection)+": "+lookup.get(r.resolution_turn_id)).join(" · ") || "None confirmed");
-  notes.append(dl);showCoach(session.turns.find(t=>t.turn_id===selected)?.analysis);
+  // Session notes as short prose, in the same voice as the coaching panel.
+  const state=session.state, facts=session.product.facts;
+  const line=text=>{const p=node("p",text);p.className="rule-line";notes.append(p);};
+  line("Selling "+session.product.name+(facts.length?", with "+(facts.length===1?"one approved fact":facts.length+" approved facts")+".":", with no approved facts yet."));
+  const goals=state.goal_turn_ids.map(id=>lookup.get(id)).filter(Boolean);
+  line(goals.length?"Goal: "+goals.join(" ").replace(/^my goal is to /i,"").replace(/^./,c=>c.toLowerCase()):"No goal stated yet.");
+  const concerns=state.observed_objections.map(o=>o.replaceAll("_"," "));
+  line(concerns.length?"Concerns raised so far: "+concerns.join(", ")+".":"No concerns raised yet.");
+  const answered=state.answered_questions.map(q=>lookup.get(q.question_turn_id)).filter(Boolean);
+  line(answered.length?"Answered: "+answered.join(" "):"No questions answered yet.");
+  const resolved=state.resolved_concerns.map(r=>r.objection.replaceAll("_"," "));
+  line(resolved.length?"Resolved: "+resolved.join(", ")+".":"No concerns resolved yet.");
+  showCoach(session.turns.find(t=>t.turn_id===selected)?.analysis);
 }
 function remember(s){
   session=s;selected=s.turns.at(-1)?.turn_id;history.replaceState(null,"","?session="+encodeURIComponent(s.session_id));render();
@@ -94,7 +123,7 @@ on("compose",async()=>{const turn={speaker:$("speaker").value,text:$("utterance"
 on("quick",async()=>{if(!$("utterance").reportValidity())return;showCoach(await request("/api/v1/analyse",{speaker:$("speaker").value,text:$("utterance").value,product:product()}),"Unsaved analysis");});
 on("refresh",reload);on("open",async()=>remember(await request("/api/v1/sessions/"+encodeURIComponent($("sessionId").value.trim()))));
 on("end",async()=>remember(await request(endpoint()+"/end",{})));
-on("new",()=>{session=null;selected=null;history.replaceState(null,"","/");$("utterance").value="";render();});
+on("new",()=>{session=null;selected=null;history.replaceState(null,"","/baseline");$("utterance").value="";render();});
 async function transcripts(){
   $("records").replaceChildren();$("pauses").replaceChildren();
   if(!session) return;
@@ -120,7 +149,7 @@ async function transcripts(){
     }
     $("records").append(box);
   }
-  $("pauses").textContent=timing.join(" · ") || "No timing observations recorded.";
+  $("pauses").textContent=timing.join(" · ") || "No timing observations yet.";
 }
 on("load-voice",transcripts);
 on("segment",async()=>{await request(endpoint()+"/transcripts",{source_id:"synthetic-"+crypto.randomUUID(),segment_id:"1",text:$("segment-text").value,start_ms:0,end_ms:1000,is_final:true,review_required:true});
@@ -152,7 +181,7 @@ on("score-batch",async()=>scores(await request("/workspace/evaluate",{turns:batc
 on("rerun",async()=>{$("misses").replaceChildren();scores(await request("/workspace/evaluate",{turns:[]}));});
 for(const b of document.querySelectorAll("[data-view]")) b.onclick=()=>task(async()=>{
   for(const tab of document.querySelectorAll("[data-view]")){
-    const active=tab===b;tab.setAttribute("aria-pressed",String(active));$(tab.dataset.view).hidden=!active;
+    const active=tab===b;tab.setAttribute("aria-selected",String(active));$(tab.dataset.view).hidden=!active;
   }
   if(b.dataset.view==="voice")await transcripts();
   if(b.dataset.view==="evaluation"&&!$("scores").children.length)scores(await request("/workspace/benchmarks"));
@@ -160,3 +189,30 @@ for(const b of document.querySelectorAll("[data-view]")) b.onclick=()=>task(asyn
 render();
 const initial=new URL(location.href).searchParams.get("session");
 if(initial)void task(async()=>remember(await request("/api/v1/sessions/"+encodeURIComponent(initial))));
+
+import("/workspace/assets/tweak.js").catch(()=>{});
+
+// Signature, as on the coach page: point at evidence in the panel or the transcript and a hairline joins the two.
+var wsThread;
+function wsLink(n){
+  wsThread?.remove();wsThread=null;
+  if(n==null)return;
+  // From the ① pin on the turn's label line (empty space), along it, through the channel, into the panel's ①.
+  const from=document.querySelector('#coach .from[data-n="'+n+'"] .cite'),mark=document.querySelector('#history .turn[aria-pressed="true"] .label .cite:nth-of-type('+n+')');
+  if(!from||!mark||innerWidth<761)return;
+  const a=from.getBoundingClientRect(),b2=mark.getBoundingClientRect(),cx=document.querySelector("#coach").closest("aside").getBoundingClientRect().left-24,r=8;
+  const y1=a.top+a.height/2,y2=b2.top+b2.height/2,up=y2<y1?-1:1,x1=a.left-1,x2=b2.right+3;
+  const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg"),path=document.createElementNS(ns,"path");
+  svg.setAttribute("class","thread");svg.setAttribute("aria-hidden","true");
+  Object.assign(svg.style,{left:scrollX+"px",top:scrollY+"px",width:innerWidth+"px",height:innerHeight+"px",color:getComputedStyle(from).backgroundColor});
+  path.setAttribute("d",`M${x1},${y1} H${cx+r} Q${cx},${y1} ${cx},${y1+up*r} V${y2-up*r} Q${cx},${y2} ${cx-r},${y2} H${x2}`);
+  svg.append(path);document.body.append(svg);wsThread=svg;
+  const len=path.getTotalLength();path.style.strokeDasharray=len;
+  if(!matchMedia("(prefers-reduced-motion: reduce)").matches)path.animate([{strokeDashoffset:len},{strokeDashoffset:0}],{duration:320,easing:"cubic-bezier(.22,1,.36,1)"});
+}
+for(const type of ["pointerover","focusin"])document.addEventListener(type,e=>{
+  const el=e.target.closest?.("#coach .from, #history .turn[aria-pressed=\"true\"] mark, #history .turn[aria-pressed=\"true\"] .label .cite");
+  if(el)wsLink(el.dataset.n);
+});
+for(const type of ["pointerout","focusout"])document.addEventListener(type,e=>{if(e.target.closest?.("#coach .from, #history mark"))wsLink(null);});
+addEventListener("scroll",()=>wsLink(null),{passive:true});
