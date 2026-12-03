@@ -66,10 +66,10 @@ After analysis, expand **Contribute a training example**. Review the excerpt, su
 | Method | Path | Behavior |
 |---|---|---|
 | GET | `/api/v2/capture/readiness` | Accepts `provider` and `extension_origin`. Returns blocking setup problems and optional coaching warnings. |
-| GET | `/api/v2/sessions/{id}` | Returns the session with turns in estimated completion order. |
+| GET | `/api/v2/sessions/{id}` | Returns the session with turns in estimated completion order, and `coaching`: the latest analysis result, or `null` once a later review has changed the turns it was drawn from. Coaching lives in memory with the session. |
 | GET / DELETE | `/api/v2/examples` / `/api/v2/examples/{id}` | Inspect locally saved examples or withdraw one. Available on the local backend. |
 | WS | `/api/v2/sessions/{id}/scribe` | Same start, PCM frames, and stop sequence as local capture. Adds replaceable partial captions and provider-redacted text on final segments. |
-| POST | `/api/v2/sessions/{id}/analysis` | Accepts a reviewed customer turn ID. Returns model name, cited findings, suggested reply, sentiment status, and available source timing. |
+| POST | `/api/v2/sessions/{id}/analysis` | Accepts a reviewed customer turn ID. Returns model name, cited findings, suggested reply, sentiment status, and available source timing. Each finding has an exact `start`/`end` character span in its turn and a number `n` in reading order; a repeated quote takes its next unmarked occurrence, and a finding that could only overlap an earlier mark is dropped. The same turn, context and model returns the stored result without calling the model again. |
 | POST | `/api/v2/sessions/{id}/examples` | Saves one edited, explicitly authorized example to the configured local database. |
 
 For an initial live check, use a fictional one-to-one call, speak a product name and a made-up personal name, stop mid-phrase, then inspect the final transcript, quote timing, redacted preview, and suggested reply.

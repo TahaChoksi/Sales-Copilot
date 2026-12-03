@@ -52,24 +52,23 @@ const speakerName = speaker => speaker === "customer" ? "Customer" : "You";
 
 function findingsByTurn() {
   if (!coached) return new Map();
-  const order = new Map(session.turns.map((t, i) => [t.turn_id, i]));
-  const list = coached.result.advice.findings
-    .filter(f => order.has(f.turn_id))
-    .map(f => ({...f, at: session.turns[order.get(f.turn_id)].text.indexOf(f.quote)}))
-    .sort((a, b) => order.get(a.turn_id) - order.get(b.turn_id) || a.at - b.at);
+  // The server places each quote (exact, non-overlapping [start, end) spans) and numbers them in reading order.
+  const known = new Set(session.turns.map(t => t.turn_id));
   const map = new Map();
-  list.forEach((f, i) => { f.n = i + 1; map.set(f.turn_id, [...(map.get(f.turn_id) || []), f]); });
+  for (const f of [...coached.result.advice.findings].sort((a, b) => a.n - b.n)) {
+    if (known.has(f.turn_id)) map.set(f.turn_id, [...(map.get(f.turn_id) || []), f]);
+  }
   return map;
 }
 
 function markedText(text, findings) {
   const parts = [];
   let cursor = 0;
-  for (const f of findings) {
-    if (f.at < cursor || f.at < 0) continue;
-    parts.push(text.slice(cursor, f.at));
+  for (const f of [...findings].sort((a, b) => a.start - b.start)) {
+    if (f.start < cursor || text.slice(f.start, f.end) !== f.quote) continue;
+    parts.push(text.slice(cursor, f.start));
     parts.push(h("mark", {style: "--n:" + f.n + ";--len:" + f.quote.length, "data-kind": f.kind, "data-n": f.n, "aria-label": "evidence " + f.n + ": " + f.quote}, f.quote));
-    cursor = f.at + f.quote.length;
+    cursor = f.end;
   }
   parts.push(text.slice(cursor));
   return parts;
@@ -481,9 +480,11 @@ submit("setup", async () => {
   byId("words").focus();
 });
 
+// The server keeps the latest coaching with the session and drops it once later reviews change its context.
+const restoreCoaching = () => { coached = session.coaching ? {turnId: session.coaching.turn_id, result: session.coaching} : null; };
 async function refresh() {
   session = await api(endpoint("v2"));
-  if (coached && !session.turns.some(t => t.turn_id === coached.turnId)) coached = null;
+  if (!failed) restoreCoaching();   // keep a failed attempt on screen rather than an older result
   render();
 }
 byId("refresh").addEventListener("click", () => run(async () => { await refresh(); return "Conversation is up to date."; }));
@@ -747,6 +748,7 @@ if (id) void run(async () => {
     byId("product").focus();
     return;
   }
+  restoreCoaching();
   render();
 });
 else byId("product").focus();

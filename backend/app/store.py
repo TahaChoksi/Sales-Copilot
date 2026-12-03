@@ -5,6 +5,7 @@ This is intentionally not a production datastore and has no user authentication.
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from threading import RLock
@@ -46,6 +47,9 @@ class _Session:
     audio_sources: set[str] = field(default_factory=set)
     source_starts: dict[str, datetime] = field(default_factory=dict)
     audio_pauses: list[AudioPause] = field(default_factory=list)
+    # Coaching per customer turn: (context turn IDs, (model, endpoint), result).
+    coaching: dict[str, tuple[tuple[str, ...], tuple, dict]] = field(default_factory=dict)
+    last_coached: str | None = None
 
     def snapshot(self) -> SessionView:
         # Callers own snapshots; nested models must not alias stored history.
@@ -149,6 +153,34 @@ class SessionStore:
             view.turns.sort(key=lambda turn: completed.get(turn.turn_id, turn.received_at))
             view.state = conversation_state(view.turns)
             return view
+
+    def read_coaching(self, session_id: str, turn_id: str, context: tuple[str, ...], source: tuple) -> dict | None:
+        """Stored coaching for this turn, if generated from the same context turns by the same model."""
+        with self._lock:
+            stored = self._get(session_id).coaching.get(turn_id)
+            if stored is None or stored[:2] != (context, source):
+                return None
+            return deepcopy(stored[2])
+
+    def save_coaching(self, session_id: str, turn_id: str, context: tuple[str, ...], source: tuple,
+                      result: dict) -> dict:
+        """Keep the first result for a context and source, so concurrent requests agree; mark it the latest."""
+        with self._lock:
+            session = self._get(session_id)
+            stored = session.coaching.get(turn_id)
+            if stored is None or stored[:2] != (context, source):
+                session.coaching[turn_id] = stored = (context, source, deepcopy(result))
+            session.last_coached = turn_id
+            return deepcopy(stored[2])
+
+    def latest_coaching(self, session_id: str) -> tuple[str, tuple[str, ...], dict] | None:
+        """The most recently requested coaching and the context turn IDs it was drawn from."""
+        with self._lock:
+            session = self._get(session_id)
+            if session.last_coached is None:
+                return None
+            context, _, result = session.coaching[session.last_coached]
+            return session.last_coached, context, deepcopy(result)
 
     def add_audio_pause(self, session_id: str, pause: AudioPause) -> None:
         with self._lock:
