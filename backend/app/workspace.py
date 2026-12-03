@@ -13,7 +13,19 @@ from app.schemas import BuyingSignal, TurnInput
 UI = Path(__file__).with_name("ui")
 PROJECT = Path(__file__).resolve().parents[2]
 router = APIRouter()
-assets = StaticFiles(directory=UI)
+REVALIDATE = {"Cache-Control": "no-cache"}
+
+
+class RevalidatedFiles(StaticFiles):
+    """Serve UI assets that browsers must revalidate, so HTML and scripts never mix versions."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers.update(REVALIDATE)
+        return response
+
+
+assets = RevalidatedFiles(directory=UI)
 
 
 class LabeledTurn(TurnInput):
@@ -27,12 +39,12 @@ class ReviewBatch(BaseModel):
 @router.get("/", include_in_schema=False)
 @router.get("/coach", include_in_schema=False)
 def model_workspace():
-    return FileResponse(UI / "coach.html")
+    return FileResponse(UI / "coach.html", headers=REVALIDATE)
 
 
 @router.get("/baseline", include_in_schema=False)
 def workspace():
-    return FileResponse(UI / "index.html")
+    return FileResponse(UI / "index.html", headers=REVALIDATE)
 
 
 @router.get("/workspace/voice-guide", include_in_schema=False)
