@@ -6,7 +6,6 @@ from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
-from threading import Lock
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -134,11 +133,45 @@ def examples_router():
     return router
 
 
+CONTEXT_TURNS = 12
+
+
+def context_window(turns, turn_id):
+    """The selected turn and up to eleven turns before it, in speaking order; None if the turn is gone."""
+    for index, turn in enumerate(turns):
+        if turn.turn_id == turn_id:
+            return turn, turns[max(0, index - CONTEXT_TURNS + 1):index + 1]
+    return None
+
+
+def place(findings: list[Finding], turns) -> list[dict]:
+    """Give each finding an exact [start, end) span in its turn, numbered in reading order.
+
+    A quote that occurs more than once takes its first occurrence not already marked. A finding whose quote
+    can only overlap an earlier mark is dropped, so every numbered note has exactly one highlighted span.
+    """
+    order = {t.turn_id: i for i, t in enumerate(turns)}
+    text = {t.turn_id: t.text for t in turns}
+    marked: dict[str, list[tuple[int, int]]] = {}
+    placed = []
+    for finding in sorted(findings, key=lambda f: (order[f.turn_id], text[f.turn_id].find(f.quote), len(f.quote))):
+        spans = marked.setdefault(finding.turn_id, [])
+        start = text[finding.turn_id].find(finding.quote)
+        while start >= 0:
+            end = start + len(finding.quote)
+            if all(end <= a or start >= b for a, b in spans):
+                spans.append((start, end))
+                placed.append({**finding.model_dump(), "start": start, "end": end})
+                break
+            start = text[finding.turn_id].find(finding.quote, start + 1)
+    placed.sort(key=lambda f: (order[f["turn_id"]], f["start"]))
+    for n, finding in enumerate(placed, 1):
+        finding["n"] = n
+    return placed
+
+
 def model_router(store: SessionStore):
     router = APIRouter(prefix="/api/v2/sessions")
-
-    generated: dict[tuple[str, str, str, tuple[str, ...]], Advice] = {}
-    lock = Lock()
 
     def session_for(session_id):
         try:
@@ -146,23 +179,31 @@ def model_router(store: SessionStore):
         except MissingSession:
             raise HTTPException(404, "Session not found") from None
 
+    def current_coaching(session_id, session):
+        """The latest coaching, unless turns reviewed since have changed the context it was drawn from."""
+        latest = store.latest_coaching(session_id)
+        if latest is None:
+            return None
+        turn_id, context, result = latest
+        window = context_window(session.turns, turn_id)
+        if window is None or tuple(t.turn_id for t in window[1]) != context:
+            return None
+        return result
+
     @router.get("/{session_id}")
     def conversation(session_id: str):
-        return session_for(session_id)
+        session = session_for(session_id)
+        return {**session.model_dump(mode="json"), "coaching": current_coaching(session_id, session)}
 
     @router.post("/{session_id}/analysis")
     def analyze(session_id: str, request: Analyze):
         session = session_for(session_id)
-        for index, target in enumerate(session.turns):
-            if target.turn_id == request.turn_id:
-                break
-        else:
+        window = context_window(session.turns, request.turn_id)
+        if window is None:
             raise HTTPException(404, "Reviewed turn not found")
+        target, turns = window
         if target.speaker != Speaker.CUSTOMER:
             raise HTTPException(422, "Select a confirmed customer turn")
-        turns = session.turns[max(0, index - 11):index + 1]
-        context = {"product": session.product.model_dump(), "turns": [
-            t.model_dump(include={"turn_id", "speaker", "text"}) for t in turns]}
         model = os.getenv("SALES_COPILOT_LLM_MODEL")
         if not model:
             raise HTTPException(503, "Set SALES_COPILOT_LLM_MODEL to a model served by the configured Ollama endpoint")
@@ -170,31 +211,37 @@ def model_router(store: SessionStore):
             endpoint = OllamaEndpoint.configured()
         except OllamaConfigurationError as exc:
             raise HTTPException(503, str(exc)) from None
-        key = (session_id, endpoint.base_url, model, tuple(t.turn_id for t in turns))
+        key = tuple(t.turn_id for t in turns)
+        source = (model, endpoint.base_url)
+        stored = store.read_coaching(session_id, target.turn_id, key, source)
+        if stored is not None:
+            return store.save_coaching(session_id, target.turn_id, key, source, stored)
+        context = {"product": session.product.model_dump(), "turns": [
+            t.model_dump(include={"turn_id", "speaker", "text"}) for t in turns]}
         customers = {t.turn_id: t.text for t in turns if t.speaker == Speaker.CUSTOMER}
-        with lock:
-            advice = generated.get(key)
-        if advice is None:
-            try:
-                advice = generate(endpoint, model, context)
-                if any(f.quote not in customers.get(f.turn_id, "") for f in advice.findings):
-                    raise ValueError("Invalid evidence")
-                if advice.suggested_reply and not advice.findings:
-                    raise ValueError("Missing evidence")
-            except OllamaConfigurationError as exc:
-                raise HTTPException(503, str(exc)) from None
-            except (OSError, ValueError, TypeError, KeyError):
-                raise HTTPException(502, "Ollama was unavailable or returned invalid evidence. Retry analysis.") from None
-            with lock:
-                advice = generated.setdefault(key, advice)
+        try:
+            advice = generate(endpoint, model, context)
+            if any(f.quote not in customers.get(f.turn_id, "") for f in advice.findings):
+                raise ValueError("Invalid evidence")
+            if advice.suggested_reply and not advice.findings:
+                raise ValueError("Missing evidence")
+        except OllamaConfigurationError as exc:
+            raise HTTPException(503, str(exc)) from None
+        except (OSError, ValueError, TypeError, KeyError):
+            raise HTTPException(502, "Ollama was unavailable or returned invalid evidence. Retry analysis.") from None
         captured = {r.turn.turn_id: r.segment for r in store.read_transcripts(session_id).segments if r.turn}
         timing = {i: {"source_id": s.source_id, "start_ms": s.start_ms, "end_ms": s.end_ms}
                   for i, s in captured.items() if i in customers}
         segment = captured.get(target.turn_id)
         preview = target.text if segment is None else (
             segment.redacted_text if segment.text == target.text else None)
-        return {"timing": timing, "contribution_preview": preview, "turn_id": target.turn_id, "model": model, "advice": advice,
-                "sentiment": sentiment(target.text)}
+        result = {"timing": timing, "contribution_preview": preview, "turn_id": target.turn_id, "model": model,
+                  "advice": {"findings": place(advice.findings, turns), "suggested_reply": advice.suggested_reply},
+                  "sentiment": sentiment(target.text)}
+        try:
+            return store.save_coaching(session_id, target.turn_id, key, source, result)
+        except MissingSession:
+            raise HTTPException(404, "Session not found") from None
 
     @router.post("/{session_id}/examples")
     def contribute(session_id: str, example: Contribution):

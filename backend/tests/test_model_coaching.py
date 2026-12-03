@@ -35,7 +35,7 @@ def test_model_context_citations_and_customer_gate(conversation, monkeypatch):
     url = f"/api/v2/sessions/{session}/analysis"
     assert client.post(url, json={"turn_id": seller}).status_code == 422
     result = client.post(url, json={"turn_id": customer})
-    assert result.json()["advice"]["findings"] == [evidence]
+    assert result.json()["advice"]["findings"] == [{**evidence, "start": 7, "end": 14, "n": 1}]
     assert result.json()["sentiment"]["status"] == "unconfigured"
     evidence["quote"] = "invented evidence"
     assert client.post(url, json={"turn_id": customer}).status_code == 200
@@ -179,8 +179,12 @@ def test_model_context_uses_capture_clock_and_refreshes_after_late_review(monkey
     target = review("question", "customer")
     url = "/api/v2/sessions/" + session
     assert client.post(url + "/analysis", json={"turn_id": target}).is_success
+    assert client.get(url).json()["coaching"]["turn_id"] == target
     review("opening", "salesperson")
+    # The late review lands before the coached turn, so the stored coaching no longer matches its context.
+    assert client.get(url).json()["coaching"] is None
     assert client.post(url + "/analysis", json={"turn_id": target}).is_success
+    assert client.get(url).json()["coaching"]["turn_id"] == target
     assert contexts == [["question"], ["opening", "question"]]
     assert [t["text"] for t in client.get(url).json()["turns"]] == ["opening", "question", "answer"]
 
@@ -267,3 +271,65 @@ def test_cloud_missing_key_reports_configuration_error(conversation, monkeypatch
     result = client.post(f"/api/v2/sessions/{session}/analysis", json={"turn_id": target})
     assert result.status_code == 503
     assert "OLLAMA_API_KEY" in result.json()["detail"]
+
+
+def coach_with(monkeypatch, advice, contexts=None):
+    monkeypatch.setenv("SALES_COPILOT_LLM_MODEL", "fixture")
+    monkeypatch.delenv("SALES_COPILOT_OLLAMA_BASE_URL", raising=False)
+    monkeypatch.delenv("OLLAMA_API_KEY", raising=False)
+    def generate(endpoint, model, context):
+        if contexts is not None:
+            contexts.append([t["turn_id"] for t in context["turns"]])
+        return model_coaching.Advice.model_validate(advice(context))
+    monkeypatch.setattr(model_coaching, "generate", generate)
+
+
+
+def test_findings_get_exact_non_overlapping_spans_numbered_in_reading_order(monkeypatch):
+    client = TestClient(create_app())
+    session = client.post("/api/v1/sessions", json={"product": {"name": "Demo"}}).json()["session_id"]
+    path = "/api/v1/sessions/" + session
+    text = ["Price matters.", "too slow, too slow, and too expensive for us."]
+    first, second = [client.post(path + "/turns", json={"speaker": "customer", "text": t}).json()["turn_id"]
+                     for t in text]
+    finding = lambda turn, quote: {"kind": "concern", "observation": "Seen.", "turn_id": turn, "quote": quote}
+    coach_with(monkeypatch, lambda context: {"suggested_reply": "Which part matters most?", "findings": [
+        finding(second, "too expensive"),
+        finding(second, "too slow"),
+        finding(second, "too slow"),            # repeated quote takes the next occurrence
+        finding(second, "too slow, too slow"),  # can only overlap earlier marks: dropped
+        finding(first, "Price"),                # earlier turn is numbered first
+    ]})
+    result = client.post(f"/api/v2/sessions/{session}/analysis", json={"turn_id": second}).json()
+    spans = [(f["n"], f["turn_id"], f["start"], f["end"]) for f in result["advice"]["findings"]]
+    assert spans == [(1, first, 0, 5), (2, second, 0, 8), (3, second, 10, 18), (4, second, 24, 37)]
+    turn_text = dict(zip([first, second], text))
+    assert all(turn_text[f["turn_id"]][f["start"]:f["end"]] == f["quote"] for f in result["advice"]["findings"])
+
+
+def test_coaching_is_kept_with_the_session_until_its_context_changes(monkeypatch):
+    client = TestClient(create_app())
+    session = client.post("/api/v1/sessions", json={"product": {"name": "Demo"}}).json()["session_id"]
+    path = "/api/v1/sessions/" + session
+    add = lambda role, text: client.post(path + "/turns", json={"speaker": role, "text": text}).json()["turn_id"]
+    first, second = add("customer", "I need a trial."), add("customer", "Is setup quick?")
+    contexts = []
+    coach_with(monkeypatch, lambda context: {"suggested_reply": None, "findings": [
+        {"kind": "question", "observation": "Asks.", "turn_id": context["turns"][-1]["turn_id"],
+         "quote": context["turns"][-1]["text"]}]}, contexts)
+    url = "/api/v2/sessions/" + session
+    assert client.get(url).json()["coaching"] is None
+    coached = client.post(url + "/analysis", json={"turn_id": second}).json()
+    assert client.get(url).json()["coaching"] == coached
+    # Asking again with the same context reuses the stored result instead of calling the model.
+    assert client.post(url + "/analysis", json={"turn_id": first}).json()["turn_id"] == first
+    assert client.post(url + "/analysis", json={"turn_id": second}).json() == coached
+    assert len(contexts) == 2 and client.get(url).json()["coaching"] == coached
+    # A later turn does not change the context of an earlier one.
+    add("salesperson", "It takes ten minutes.")
+    assert client.get(url).json()["coaching"] == coached
+    # A different model generates afresh.
+    monkeypatch.setenv("SALES_COPILOT_LLM_MODEL", "fixture-other")
+    assert client.post(url + "/analysis", json={"turn_id": second}).json()["model"] == "fixture-other"
+    assert len(contexts) == 3
+
