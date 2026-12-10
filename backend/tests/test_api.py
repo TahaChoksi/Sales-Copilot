@@ -99,3 +99,31 @@ def test_conversation_state_tracks_objections_not_implied_resolution(client, cre
     assert state["last_salesperson_message"] == "The lessons are recorded."
     assert state["observed_objections"] == ["time_commitment", "price"]
     assert state["last_customer_message"] == "It's too expensive."
+
+
+def test_ending_with_unreviewed_final_segments_needs_an_explicit_choice():
+    client = TestClient(create_app())
+    session = client.post("/api/v1/sessions", json={"product": {"name": "Demo"}}).json()["session_id"]
+    path = f"/api/v1/sessions/{session}"
+    segment = dict(source_id="tab", segment_id="last", is_final=True, review_required=True,
+                   text="Let's book the demo for Friday.", start_ms=0, end_ms=1500)
+    client.post(path + "/transcripts", json=segment)
+    client.post(path + "/transcripts", json={**segment, "segment_id": "partial", "is_final": False})
+    refused = client.post(path + "/end")
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == "pending_reviews" and refused.json()["detail"]["pending"] == 1
+    assert client.post(path + "/end", json={"discard_pending_reviews": False}).status_code == 409
+    # The session stayed open, so the last turn can still be reviewed; then ending needs no choice.
+    review = dict(source_id="tab", segment_id="last", speaker="customer", text=segment["text"])
+    assert client.post(path + "/transcripts/review", json=review).status_code == 200
+    assert client.post(path + "/end").json()["status"] == "ended"
+
+
+def test_ending_can_explicitly_finish_without_pending_segments():
+    client = TestClient(create_app())
+    session = client.post("/api/v1/sessions", json={"product": {"name": "Demo"}}).json()["session_id"]
+    path = f"/api/v1/sessions/{session}"
+    client.post(path + "/transcripts", json=dict(source_id="tab", segment_id="1", is_final=True,
+                                                 text="Unreviewed.", start_ms=0, end_ms=900))
+    assert client.post(path + "/end", json={"discard_pending_reviews": True}).json()["status"] == "ended"
+    assert client.post(path + "/end").json()["status"] == "ended"  # ending again stays idempotent

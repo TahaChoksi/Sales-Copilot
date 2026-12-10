@@ -56,7 +56,10 @@ because faster-whisper 1.2's file decoder uses the older PyAV API.
 ## Capture and review
 
 1. Open the Google Meet tab and click the extension action. This opens the capture
-   page. Capture begins only after you click **Start capture** and confirm that
+   page. Click **Run pre-call check** first: it shows transcription and coaching
+   readiness separately, each with the exact fix, gets a sample suggestion for a
+   fictional customer line (with how long it took), and lists where meeting audio
+   and where reviewed text and product facts are sent. Capture begins only after you click **Start capture** and confirm that
    participants agreed to audio processing.
 2. Enter the product and any checked facts. The product stays fixed for this
    session; end the session before changing it.
@@ -71,7 +74,11 @@ because faster-whisper 1.2's file decoder uses the older PyAV API.
    stay in the transcript record. Do not submit guesses for inaudible words.
 6. **Stop capture** releases audio devices and finishes buffered recognition; it
    keeps the session active for review. You may resume capture with new source
-   IDs in that session. After reviewing, click **End session after review**.
+   IDs in that session. After reviewing, click **End session after review**. If any
+   final segments still await review, it asks whether to go back and review them
+   or end without them; ended sessions can't be reviewed, and the last customer
+   turn often holds the agreed next step. The server enforces the same rule, so a
+   stale tab can't close the review queue by accident.
 
 Keep the capture page open during use. Closing it stops devices, but cannot
 reliably flush the last audio or end the session; use Stop normally. The last
@@ -81,6 +88,25 @@ If a flush or final transcription cannot be confirmed, the page warns you.
 The capture page restores the meeting's playback after tab capture, before asking
 for microphone access. Microphone audio is not played back locally. Recording
 permissions can be revoked through Chrome's controls.
+
+## Measuring a trial call
+
+After a trial call, open `http://127.0.0.1:8000/api/v2/sessions/<session id>/timeline`
+(the session ID is in the workspace link). For each reviewed customer turn it gives:
+
+- `seconds.transcription`: speech end → final caption on the server
+- `seconds.review`: final caption → the rep confirmed it
+- `seconds.coaching`: request → suggestion ready (only fresh model answers)
+- `seconds.speech_end_to_suggestion`: the whole wait
+- `rep_answered_before_suggestion`: whether the salesperson's microphone source started
+  speaking before the suggestion was ready (needs the microphone captured as salesperson)
+
+Speech times are estimated from each source's audio clock, anchored when its first audio
+frame reached the server, so they shift by network delay. Typed turns have no speech times.
+
+For each trial, also record by hand: whether negations and prices survived transcription,
+whether the salesperson would use each suggested reply (rated without seeing the model
+name), a denied microphone permission, and a stop and restart of capture mid-call.
 
 ## What timing means
 

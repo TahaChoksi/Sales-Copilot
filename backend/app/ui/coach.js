@@ -146,6 +146,9 @@ function draft(result, findings) {
       h("p", {class: "draft-kind"}, reply ? [cites.length ? "Draft reply · based on" : "Draft reply", cites.length && h("span", {class: "rests"}, cites)] : ["No reply suggested"]),
       h("p", {class: "reply", id: "reply"}, reply ? factMarked(reply) : ["Not enough evidence for a reply yet. Ask a question rather than guess."]),
       usedFacts(reply).length > 0 && h("p", {class: "fact-note"}, [h("span", {class: "fact-mark", "aria-hidden": "true"}), "Approved fact, quoted as written"]),
+      result.reply_check?.status === "replaced" && h("p", {class: "fact-note", role: "note",
+        text: "The model’s reply promised “" + result.reply_check.unsupported_claims.join("”, “") +
+          "”, which isn’t in your approved facts, so a safe reply is shown instead. Add the fact if it’s true."}),
       h("div", {class: "draft-actions"}, [
         reply && h("button", {type: "button", class: "primary", id: "copy-reply", onclick: copyReply}, [h("span", {class: "icon-copy", "aria-hidden": "true"}), h("span", {class: "copy-label", text: "Copy reply"})]),
         h("button", {type: "button", onclick: openFeedback, text: "Correct this reply"})]),
