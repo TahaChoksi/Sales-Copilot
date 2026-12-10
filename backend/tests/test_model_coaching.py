@@ -482,3 +482,24 @@ def test_readiness_separates_transcription_from_coaching_and_shows_where_data_go
     assert result["coaching"]["ready"] is False and "ANTHROPIC_API_KEY" in result["coaching"]["problems"][0]
     assert result["data_flow"]["audio"] == "Stays on this computer (local Whisper)"
     assert result["warnings"] == []  # Local Whisper capture is not blocked or warned about coaching
+
+
+def test_ollama_waits_less_when_another_provider_can_take_over(monkeypatch):
+    monkeypatch.setenv("SALES_COPILOT_LLM_MODEL", "fixture")
+    seen = []
+    monkeypatch.setattr(model_coaching, "generate", lambda endpoint, model, context: seen.append(endpoint.chat_timeout))
+    def timeout():
+        coaches, problems = model_coaching.configured_coaches()
+        coaches[0][1]({})
+        return seen[-1]
+    assert timeout() == 90                       # Ollama alone: a slow local model still gets to answer
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-only")
+    assert timeout() == 20                       # Claude can take over, so don't keep the rep waiting
+    monkeypatch.setenv("SALES_COPILOT_COACH_PROVIDERS", "claude,ollama")
+    assert model_coaching.configured_coaches()[0][0][0][0] == "claude"
+    monkeypatch.delenv("SALES_COPILOT_COACH_PROVIDERS")
+    monkeypatch.setenv("SALES_COPILOT_OLLAMA_TIMEOUT", "45")
+    assert timeout() == 45
+    monkeypatch.setenv("SALES_COPILOT_OLLAMA_TIMEOUT", "soon")
+    coaches, problems = model_coaching.configured_coaches()
+    assert [c[0][0] for c in coaches] == ["claude"] and "SALES_COPILOT_OLLAMA_TIMEOUT" in problems[0]
