@@ -12,6 +12,7 @@ dependencies = [
     "uvicorn[standard]>=0.30,<1.0",
     "websockets>=14",  # Already supplied by uvicorn[standard], Scribe uses the asyncio client.
     "pydantic>=2.7,<3.0",
+    "anthropic>=1.17,<2",  # Claude coaching provider; only called when configured.
 ]
 
 [project.optional-dependencies]

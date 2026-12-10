@@ -16,7 +16,7 @@ export OLLAMA_API_KEY
 ./start-workspace.sh
 ```
 
-Select a model available to your account. For a shared self-hosted Ollama server, set the base URL to its address and use its model name. Set the backend bearer key if that server requires authentication. Reviewed text and product facts are sent to the chosen server. For direct cloud inference the coach asks for JSON in the prompt and validates the response and cited evidence locally. Self-hosted models use the schema in Ollama’s native format parameter. [Ollama API](https://docs.ollama.com/api/introduction) · [Structured outputs](https://docs.ollama.com/capabilities/structured-outputs)
+Select a model available to your account. For a shared self-hosted Ollama server, set the base URL to its address and use its model name. To serve the model from your own PC to a small group of users, follow [SELF_HOSTING.md](SELF_HOSTING.md). Set the backend bearer key if that server requires authentication. Reviewed text and product facts are sent to the chosen server. For direct cloud inference the coach asks for JSON in the prompt and validates the response and cited evidence locally. Self-hosted models use the schema in Ollama’s native format parameter. [Ollama API](https://docs.ollama.com/api/introduction) · [Structured outputs](https://docs.ollama.com/capabilities/structured-outputs)
 
 For the default local endpoint, leave the base URL unset. Install and run Ollama locally, pull a chat model that supports structured output, and set the model name before starting the workspace. For example, with Ollama running and the project's Python environment installed:
 
@@ -26,7 +26,18 @@ export SALES_COPILOT_LLM_MODEL=qwen2.5:7b
 ./start-workspace.sh
 ```
 
-Open <http://127.0.0.1:8000/>. Start a session with checked product facts. Add a salesperson turn and a customer turn, then select **Analyze turn**. The server sends the selected customer turn and up to eleven preceding turns ordered by the estimated time each turn finished to the configured Ollama endpoint. It verifies that each cited quote occurs in the cited customer turn. A person still needs to judge whether a finding or suggested reply is supported. Both audio providers anchor each source at the arrival of its first PCM frame on the local server. Later segments use that source’s elapsed media time, including after capture restarts with a new source ID. Typed turns and transcripts without a capture clock use entry time. Transport delay limits accuracy for nearly simultaneous turns. Reviewing an earlier segment updates the context on the next analysis.
+### Claude, and the order providers are tried
+
+Coaching can also use Claude through Anthropic's API, with nothing to install beyond the project's Python dependencies. It is opt-in: Claude is used only when `ANTHROPIC_API_KEY` (or `ANTHROPIC_AUTH_TOKEN`, or `SALES_COPILOT_CLAUDE_MODEL` with an `ant auth login` profile) is set. The default model is `claude-opus-5-5`; set `SALES_COPILOT_CLAUDE_MODEL` to choose another. Each coached line is one request at medium effort, with a 45-second timeout and one retry. If Claude declines a request on safety grounds, the API retries it on a fallback model within the same call.
+
+```bash
+read -rsp "Anthropic API key: " ANTHROPIC_API_KEY; echo
+export ANTHROPIC_API_KEY
+```
+
+`SALES_COPILOT_COACH_PROVIDERS` sets the order, default `ollama,claude`. Providers that are not configured are skipped. If one is unreachable, times out, or cites words that are not in the call, the next one is tried; the response says which answered in `provider` and `model`, and the reply card says when the lines went to Anthropic. Set `SALES_COPILOT_COACH_PROVIDERS=ollama` to keep coaching on your own Ollama server even when an Anthropic key is present in the environment. Claude receives the same context as Ollama: the selected customer turn, up to eleven turns before it, and the approved product facts.
+
+Open <http://127.0.0.1:8000/>. Start a session with checked product facts. Add a salesperson turn and a customer turn, then select **Analyze turn**. The server sends the selected customer turn and up to eleven preceding turns ordered by the estimated time each turn finished to the first available coaching provider. It verifies that each cited quote occurs in the cited customer turn. A person still needs to judge whether a finding or suggested reply is supported. Both audio providers anchor each source at the arrival of its first PCM frame on the local server. Later segments use that source’s elapsed media time, including after capture restarts with a new source ID. Typed turns and transcripts without a capture clock use entry time. Transport delay limits accuracy for nearly simultaneous turns. Reviewing an earlier segment updates the context on the next analysis.
 
 ## Scribe capture
 
@@ -70,7 +81,7 @@ After analysis, expand **Contribute a training example**. Review the excerpt, su
 | GET | `/api/v2/sessions/{id}/events` | Server-sent events. Sends `revision` with the session's revision on connect and whenever turns, their order or the status change, then stops once the session ends. The coach page re-reads the session when the revision is newer than the `revision` it last read. |
 | GET / DELETE | `/api/v2/examples` / `/api/v2/examples/{id}` | Inspect locally saved examples or withdraw one. Available on the local backend. |
 | WS | `/api/v2/sessions/{id}/scribe` | Same start, PCM frames, and stop sequence as local capture. Adds replaceable partial captions and provider-redacted text on final segments. |
-| POST | `/api/v2/sessions/{id}/analysis` | Accepts a reviewed customer turn ID. Returns model name, cited findings, suggested reply, sentiment status, and available source timing. Each finding has an exact `start`/`end` character span in its turn and a number `n` in reading order; a repeated quote takes its next unmarked occurrence, and a finding that could only overlap an earlier mark is dropped. The same turn, context and model returns the stored result without calling the model again. |
+| POST | `/api/v2/sessions/{id}/analysis` | Accepts a reviewed customer turn ID. Returns the provider (`ollama` or `claude`) and model name, cited findings, suggested reply, sentiment status, and available source timing. Each finding has an exact `start`/`end` character span in its turn and a number `n` in reading order; a repeated quote takes its next unmarked occurrence, and a finding that could only overlap an earlier mark is dropped. The same turn, context and model returns the stored result without calling the model again. |
 | POST | `/api/v2/sessions/{id}/examples` | Saves one edited, explicitly authorized example to the configured local database. |
 
 For an initial live check, use a fictional one-to-one call, speak a product name and a made-up personal name, stop mid-phrase, then inspect the final transcript, quote timing, redacted preview, and suggested reply.

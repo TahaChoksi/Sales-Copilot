@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from app.events import events_router
 from app.ollama import OllamaConfigurationError, OllamaEndpoint
-from app.model_coaching import examples_router, model_router
+from app.model_coaching import Unconfigured, configured_coaches, examples_router, model_router
 from app.workspace import router as workspace_router, assets
 from app.schemas import (
     AnalyseInput, AnalysisResult, CreateSession, ErrorEvent,
@@ -60,20 +60,26 @@ def create_app(transcriber: Transcriber | None = None) -> FastAPI:
         if provider == "scribe":
             if not os.getenv("ELEVENLABS_API_KEY"):
                 blockers.append("Set ELEVENLABS_API_KEY and restart the backend.")
+            try:
+                coaches, problems = configured_coaches()
+            except Unconfigured as exc:
+                coaches, problems = [], [str(exc)]
+            if not coaches:
+                warnings.append("To enable coaching: " + " Or: ".join(problems))
+            providers = [source[0] for source, _ in coaches]
             model = os.getenv("SALES_COPILOT_LLM_MODEL")
-            if not model:
-                warnings.append("Set SALES_COPILOT_LLM_MODEL to enable coaching.")
-            else:
+            if "ollama" in providers:
+                fallback = " Coaching will use Claude meanwhile." if "claude" in providers else ""
                 try:
                     endpoint = OllamaEndpoint.configured()
                     catalog = endpoint.request("tags", timeout=4)
                     names = {item["name"] for item in catalog["models"]}
                     if model not in names and model + ":latest" not in names:
-                        warnings.append("Check that SALES_COPILOT_LLM_MODEL is available on the configured Ollama endpoint.")
+                        warnings.append("Check that SALES_COPILOT_LLM_MODEL is available on the configured Ollama endpoint." + fallback)
                 except OllamaConfigurationError as exc:
-                    warnings.append(str(exc))
+                    warnings.append(str(exc) + fallback)
                 except (OSError, ValueError, TypeError, KeyError):
-                    warnings.append("Could not list models on the configured Ollama endpoint.")
+                    warnings.append("Could not list models on the configured Ollama endpoint." + fallback)
         return {"blockers": blockers, "warnings": warnings}
 
     @app.get("/health")
