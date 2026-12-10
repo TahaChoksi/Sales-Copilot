@@ -192,8 +192,13 @@ def model_router(store: SessionStore):
 
     @router.get("/{session_id}")
     def conversation(session_id: str):
+        try:
+            revision = store.revision(session_id)  # read first: the view is at least this new
+        except MissingSession:
+            raise HTTPException(404, "Session not found") from None
         session = session_for(session_id)
-        return {**session.model_dump(mode="json"), "coaching": current_coaching(session_id, session)}
+        return {**session.model_dump(mode="json"), "revision": revision,
+                "coaching": current_coaching(session_id, session)}
 
     @router.post("/{session_id}/analysis")
     def analyze(session_id: str, request: Analyze):

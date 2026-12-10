@@ -44,7 +44,38 @@ async function run(action) {
   document.body.classList.add("is-busy");
   try { const done = await action(); if (done) toast(done); }
   catch (error) { toast(error.message, "error"); }
-  finally { busy = false; document.body.classList.remove("is-busy"); }
+  finally {
+    busy = false;
+    document.body.classList.remove("is-busy");
+    // A turn arrived mid-action: show it once the reply has had a moment to land.
+    if (refreshQueued) setTimeout(liveRefresh, 1200);
+  }
+}
+
+/* Live updates: the server sends the session revision whenever turns, their order or the status change
+   (for example a turn confirmed in the Meet extension). Re-read only when it is newer than what is shown. */
+let events = null, refreshQueued = false;
+function follow() {
+  const id = session?.status === "active" ? session.session_id : null;
+  if (events && events.sessionId === id) return;
+  events?.close();
+  events = null;
+  if (!id) return;
+  events = new EventSource(endpoint("v2") + "/events");
+  events.sessionId = id;
+  events.addEventListener("revision", event => {
+    if (events?.sessionId !== session?.session_id) return;
+    const {revision} = JSON.parse(event.data);
+    if (!(revision <= session.revision)) void liveRefresh();
+  });
+  events.addEventListener("gone", () => { events?.close(); events = null; });
+}
+async function liveRefresh() {
+  if (reading || busy) { refreshQueued = true; return; }
+  refreshQueued = false;
+  const focused = document.activeElement?.closest?.(".turn")?.dataset.id;
+  try { await refresh(); } catch { return; }   // the Refresh button stays available as a fallback
+  if (focused) document.querySelector('.turn[data-id="' + CSS.escape(focused) + '"]')?.focus({preventScroll: true});
 }
 
 const endpoint = version => "/api/" + version + "/sessions/" + encodeURIComponent(session.session_id);
@@ -224,6 +255,7 @@ function render() {
   for (const who of list.querySelectorAll('.turn[data-speaker="customer"] .who')) who.style.setProperty("--role-w", who.querySelector(".role").offsetWidth + "px");
   layoutNotes();
   drawMap();
+  follow();
   if (fresh) { fresh = false; setTimeout(() => list.classList.remove("is-fresh"), 2400); }
 }
 
