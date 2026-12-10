@@ -360,10 +360,41 @@ form.addEventListener("submit", (event) => {
   })();
 });
 stopButton.addEventListener("click", () => { void stopCapture(); });
-endButton.addEventListener("click", () => {
+endButton.addEventListener("click", () => { void endSession(false); });
+// The server refuses to end while final segments await review, unless the rep explicitly finishes without
+// them, so a stale tab can't close the review queue either.
+async function endSession(discardPendingReviews: boolean): Promise<void> {
   if (!sessionId || sources.length) return;
   endButton.disabled = true;
-  void post(`/api/v1/sessions/${sessionId}/end`).then(async () => {
+  let response: Response;
+  try {
+    response = await fetch(`${API}/api/v1/sessions/${sessionId}/end`, {method: "POST",
+      headers: {"Content-Type": "application/json"}, signal: AbortSignal.timeout(10000),
+      body: JSON.stringify({discard_pending_reviews: discardPendingReviews})});
+  } catch {
+    endButton.disabled = false;
+    statusElement.textContent = "Could not end the session. Check the local server.";
+    return;
+  }
+  if (response.status === 409) {
+    const detail = (await response.json().catch(() => ({}))).detail;
+    if (detail?.code === "pending_reviews") {
+      endButton.disabled = false;
+      const count = Number(detail.pending);
+      const waiting = count === 1 ? "1 final segment still needs" : `${count} final segments still need`;
+      if (confirm(`${waiting} review. The last turns can hold the agreed next step.\n\n`
+        + "OK: end the session without them. They can't be reviewed afterwards.\n"
+        + "Cancel: keep the session open and review them first.")) return endSession(true);
+      statusElement.textContent = `${waiting} review. Confirm them here or in the Meet panel, then end the session.`;
+      return;
+    }
+  }
+  if (!response.ok) {
+    endButton.disabled = false;
+    statusElement.textContent = "Could not end the session. Check the local server.";
+    return;
+  }
+  {
     await chrome.storage.session.remove(meetingKey());
     await chrome.sidePanel.setOptions({tabId: meetingTabId(), enabled: false}).catch(() => {});
     $<HTMLButtonElement>("panel").disabled = true;
@@ -371,8 +402,8 @@ endButton.addEventListener("click", () => {
     $<HTMLInputElement>("product").disabled = false; $<HTMLTextAreaElement>("facts").disabled = false;
     document.querySelectorAll<HTMLButtonElement>(".review").forEach((button) => { button.disabled = true; });
     statusElement.textContent = "Session ended. You can start a new capture session.";
-  }).catch(() => { endButton.disabled = false; statusElement.textContent = "Could not end the session. Check the local server."; });
-});
+  }
+}
 window.addEventListener("pagehide", () => {
   // Closing the page stops devices immediately. An abrupt close cannot reliably
   // finish a final transcript or end the session; use the Stop button normally.
@@ -391,3 +422,47 @@ window.addEventListener("DOMContentLoaded", () => {
     statusElement.textContent = "Could not restore the previous session. Start the backend and reload this page.";
   });
 });
+
+// Pre-call check: transcription and coaching are reported separately, and coaching is proven by an actual
+// suggestion on a fictional call rather than by a model listing.
+const PROVIDER_NAMES: Record<string, string> = {claude: "Claude", ollama: "Ollama"};
+async function preCallCheck(): Promise<void> {
+  const button = $<HTMLButtonElement>("precheck");
+  button.disabled = true;
+  $("precheck-results").hidden = false;
+  $("check-transcription").textContent = $("check-coaching").textContent = "Checking…";
+  $("flow-audio").textContent = $("flow-text").textContent = "";
+  try {
+    const query = new URLSearchParams({provider: $<HTMLSelectElement>("provider").value, extension_origin: location.origin});
+    const response = await fetch(API + "/api/v2/capture/readiness?" + query, {signal: AbortSignal.timeout(5000)});
+    if (!response.ok) throw Error("Update and restart the local backend, then run the check again.");
+    const ready = await response.json();
+    $("check-transcription").textContent = ready.transcription.ready ? "Ready." : "Not ready. " + ready.transcription.problems.join(" ");
+    $("flow-audio").textContent = ready.data_flow.audio;
+    $("flow-text").textContent = ready.data_flow.reviewed_text_and_facts.join(", or if unavailable, ");
+    if (!ready.coaching.ready) {
+      $("check-coaching").textContent = "Not ready. " + ready.coaching.problems.join(" ");
+      return;
+    }
+    $("check-coaching").textContent = "Asking for a suggestion on a fictional customer line…";
+    const check = await fetch(API + "/api/v2/coaching/check", {method: "POST", signal: AbortSignal.timeout(100000)});
+    const sample = await check.json().catch(() => ({}));
+    if (!check.ok) {
+      $("check-coaching").textContent = "Not ready. " + (typeof sample.detail === "string" ? sample.detail : "The coaching check failed.");
+      return;
+    }
+    const notes = ready.coaching.problems.length ? " Note: " + ready.coaching.problems.join(" ") : "";
+    $("check-coaching").textContent = `Ready. ${PROVIDER_NAMES[sample.provider] ?? sample.provider} (${sample.model}) `
+      + `answered in ${sample.seconds} s. Customer: “${sample.customer}” Suggested reply: `
+      + (sample.suggested_reply ? `“${sample.suggested_reply}”` : "none (not enough evidence)")
+      + (sample.reply_replaced ? " The model's own reply promised something not in the facts, so it was replaced." : "")
+      + notes;
+  } catch (error) {
+    $("check-transcription").textContent = error instanceof Error && error.name !== "TimeoutError" && !(error instanceof TypeError)
+      ? error.message : "Start the local backend on port 8000, then run the check again.";
+    $("check-coaching").textContent = "";
+  } finally {
+    button.disabled = false;
+  }
+}
+$("precheck").addEventListener("click", () => { void preCallCheck(); });

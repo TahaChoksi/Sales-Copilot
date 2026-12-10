@@ -183,6 +183,7 @@ def test_model_context_uses_capture_clock_and_refreshes_after_late_review(monkey
     review("opening", "salesperson")
     # The late review lands before the coached turn, so the stored coaching no longer matches its context.
     assert client.get(url).json()["coaching"] is None
+    assert target not in client.get(url).json()["coaching_by_turn"]
     assert client.post(url + "/analysis", json={"turn_id": target}).is_success
     assert client.get(url).json()["coaching"]["turn_id"] == target
     assert contexts == [["question"], ["opening", "question"]]
@@ -325,6 +326,8 @@ def test_coaching_is_kept_with_the_session_until_its_context_changes(monkeypatch
     assert client.post(url + "/analysis", json={"turn_id": first}).json()["turn_id"] == first
     assert client.post(url + "/analysis", json={"turn_id": second}).json() == coached
     assert len(contexts) == 2 and client.get(url).json()["coaching"] == coached
+    by_turn = client.get(url).json()["coaching_by_turn"]
+    assert set(by_turn) == {first, second} and by_turn[second] == coached
     # A later turn does not change the context of an earlier one.
     add("salesperson", "It takes ten minutes.")
     assert client.get(url).json()["coaching"] == coached
@@ -421,3 +424,61 @@ def test_no_configured_provider_explains_both_options(conversation, monkeypatch)
     result = client.post(f"/api/v2/sessions/{session}/analysis", json={"turn_id": customer})
     assert result.status_code == 503
     assert "SALES_COPILOT_LLM_MODEL" in result.json()["detail"] and "ANTHROPIC_API_KEY" in result.json()["detail"]
+
+
+@pytest.mark.parametrize("facts,reply,shown,check", [
+    ([], "We offer a free 90-day trial.", "safe",
+     {"status": "replaced", "unsupported_claims": ["90-day", "free", "trial"]}),
+    (["Trials last 14 days."], "Trials last 14 days. Shall I set one up?", "as written", {"status": "ok"}),
+])
+def test_reply_promises_need_an_approved_fact(monkeypatch, facts, reply, shown, check):
+    from app.claims import SAFE_REPLY
+
+    client = TestClient(create_app())
+    session = client.post("/api/v1/sessions", json={"product": {"name": "Demo", "facts": facts}}).json()["session_id"]
+    turn = client.post(f"/api/v1/sessions/{session}/turns",
+                       json={"speaker": "customer", "text": "Is there a trial?"}).json()["turn_id"]
+    coach_with(monkeypatch, lambda context: {"suggested_reply": reply, "findings": [
+        {"kind": "question", "observation": "Asks about a trial.", "turn_id": turn, "quote": "Is there a trial?"}]})
+    result = client.post(f"/api/v2/sessions/{session}/analysis", json={"turn_id": turn}).json()
+    assert result["advice"]["suggested_reply"] == (SAFE_REPLY if shown == "safe" else reply)
+    assert result["reply_check"] == check
+    assert len(result["advice"]["findings"]) == 1  # the customer's question is still marked
+
+
+def test_pre_call_check_produces_a_sample_suggestion_through_the_real_path(claude):
+    client = TestClient(create_app())
+    claude.reply = model_coaching.Advice(findings=[{"kind": "question", "observation": "Asks about a trial.",
+                                                    "turn_id": "sample-2", "quote": "Is there a trial"}],
+                                         suggested_reply="Trials last 14 days. Which team would start?")
+    result = client.post("/api/v2/coaching/check").json()
+    assert (result["provider"], result["suggested_reply"], result["reply_replaced"]) == (
+        "claude", "Trials last 14 days. Which team would start?", False)
+    assert result["quotes"] == ["Is there a trial"] and result["seconds"] >= 0
+    # The check applies the same safeguards: an invented promise is replaced, an invented quote fails.
+    claude.reply.suggested_reply = "Yes, a free 30-day trial."
+    assert client.post("/api/v2/coaching/check").json()["reply_replaced"] is True
+    claude.reply.findings[0].quote = "not in the call"
+    assert client.post("/api/v2/coaching/check").status_code == 502
+
+
+def test_pre_call_check_without_any_provider_says_how_to_enable_one():
+    result = TestClient(create_app()).post("/api/v2/coaching/check")
+    assert result.status_code == 503 and "ANTHROPIC_API_KEY" in result.json()["detail"]
+
+
+def test_readiness_separates_transcription_from_coaching_and_shows_where_data_goes(monkeypatch, claude):
+    monkeypatch.setenv("SALES_COPILOT_EXTENSION_ORIGIN", "chrome-extension://demo")
+    monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
+    client = TestClient(create_app())
+    url = "/api/v2/capture/readiness?provider=scribe&extension_origin=chrome-extension://demo"
+    result = client.get(url).json()
+    assert result["transcription"] == {"ready": False, "problems": ["Set ELEVENLABS_API_KEY and restart the backend."]}
+    assert result["coaching"] == {"ready": True, "problems": []}
+    assert result["data_flow"]["audio"].startswith("ElevenLabs")
+    assert result["data_flow"]["reviewed_text_and_facts"] == ["Claude (claude-opus-5-5) at Anthropic"]
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    result = client.get(url.replace("scribe", "local")).json()
+    assert result["coaching"]["ready"] is False and "ANTHROPIC_API_KEY" in result["coaching"]["problems"][0]
+    assert result["data_flow"]["audio"] == "Stays on this computer (local Whisper)"
+    assert result["warnings"] == []  # Local Whisper capture is not blocked or warned about coaching

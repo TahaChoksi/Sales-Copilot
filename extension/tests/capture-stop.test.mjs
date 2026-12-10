@@ -131,3 +131,88 @@ test('reopening the same meeting restores pending reviews without capturing audi
   assert.match(configuredPanel.path, /session=session-demo/);
   assert.match(element('status').textContent, /Previous session restored/);
 });
+
+for (const finishWithout of [false, true]) {
+  test('ending with unreviewed segments asks first; finish without them ' + finishWithout, async () => {
+    const elements = new Map();
+    function element(id) {
+      if (!elements.has(id)) elements.set(id, {
+        children: [], addEventListener() {}, append(...items) { this.children.push(...items); },
+      });
+      return elements.get(id);
+    }
+    const ends = [];
+    const prompts = [];
+    const context = vm.createContext({
+      document: {getElementById: element, createElement: tag => element(Symbol(tag)), querySelectorAll: () => []},
+      location: {search: '?tab=7&meeting=%2Fdemo', origin: 'chrome-extension://demo'},
+      URLSearchParams, AbortSignal, window: {addEventListener() {}},
+      confirm: message => { prompts.push(message); return finishWithout; },
+      chrome: {
+        storage: {session: {get: async key => ({[key]: 'session-demo'}), remove: async () => {}}},
+        sidePanel: {async setOptions() {}},
+      },
+      fetch: async (path, options) => {
+        if (path.endsWith('/end')) {
+          const discard = JSON.parse(options.body).discard_pending_reviews;
+          ends.push(discard);
+          return discard
+            ? {ok: true, status: 200, json: async () => ({status: 'ended'})}
+            : {ok: false, status: 409, json: async () => ({detail: {code: 'pending_reviews', pending: 2}})};
+        }
+        const data = path.endsWith('/transcripts') ? {segments: []} : {status: 'active', product: {name: 'Demo', facts: []}};
+        return {ok: true, status: 200, json: async () => data};
+      },
+    });
+    vm.runInContext(script, context);
+    await context.restoreSession();
+    await context.endSession(false);
+    assert.match(prompts[0], /^2 final segments still need review/);
+    assert.deepEqual(ends, finishWithout ? [false, true] : [false]);
+    assert.match(element('status').textContent,
+      finishWithout ? /Session ended/ : /2 final segments still need review\. Confirm them/);
+    // Kept open: the rep can end again after reviewing. Ended: nothing left to end.
+    assert.equal(element('end-session').disabled, finishWithout);
+  });
+}
+
+for (const coachingReady of [true, false]) {
+  test('pre-call check reports transcription and coaching separately; coaching ready ' + coachingReady, async () => {
+    const elements = new Map();
+    const element = id => {
+      if (!elements.has(id)) elements.set(id, {addEventListener() {}, querySelectorAll: () => []});
+      return elements.get(id);
+    };
+    element('provider').value = 'scribe';
+    const calls = [];
+    const context = vm.createContext({
+      document: {getElementById: element}, location: {origin: 'chrome-extension://demo'},
+      window: {addEventListener() {}}, URLSearchParams, AbortSignal,
+      fetch: async (url, options) => {
+        calls.push(url);
+        const data = url.includes('/readiness') ? {
+          transcription: {ready: false, problems: ['Set ELEVENLABS_API_KEY and restart the backend.']},
+          coaching: coachingReady ? {ready: true, problems: []}
+            : {ready: false, problems: ['To enable coaching: Set ANTHROPIC_API_KEY to coach with Claude.']},
+          data_flow: {audio: 'ElevenLabs Scribe (redacted text comes back)',
+            reviewed_text_and_facts: ['Ollama (qwen2.5:7b) at coach.example.com', 'Claude (claude-opus-5-5) at Anthropic']},
+        } : {provider: 'ollama', model: 'qwen2.5:7b', seconds: 1.4, customer: 'Is there a trial?',
+          suggested_reply: 'Trials last 14 days.', reply_replaced: false};
+        assert.equal(options?.method, url.includes('/check') ? 'POST' : undefined);
+        return {ok: true, json: async () => data};
+      },
+    });
+    vm.runInContext(script, context);
+    await context.preCallCheck();
+    assert.match(element('check-transcription').textContent, /^Not ready\. Set ELEVENLABS_API_KEY/);
+    assert.equal(element('flow-text').textContent,
+      'Ollama (qwen2.5:7b) at coach.example.com, or if unavailable, Claude (claude-opus-5-5) at Anthropic');
+    if (coachingReady) {
+      assert.match(element('check-coaching').textContent, /^Ready\. Ollama \(qwen2\.5:7b\) answered in 1\.4 s\..*“Trials last 14 days\.”/);
+    } else {
+      assert.match(element('check-coaching').textContent, /^Not ready\. To enable coaching/);
+      assert.equal(calls.some(url => url.includes('/coaching/check')), false);
+    }
+    assert.equal(element('precheck').disabled, false);
+  });
+}

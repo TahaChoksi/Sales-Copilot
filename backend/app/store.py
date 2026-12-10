@@ -35,6 +35,14 @@ class TranscriptConflict(Exception):
     pass
 
 
+class PendingReviews(Exception):
+    """Final segments still await review; ending now would make them unreviewable."""
+
+    def __init__(self, count: int):
+        super().__init__(count)
+        self.count = count
+
+
 @dataclass
 class _Session:
     session_id: str
@@ -52,6 +60,11 @@ class _Session:
     last_coached: str | None = None
     # Bumped whenever turns, their order or the session status change, so viewers know to re-read.
     revision: int = 0
+    # Server clock for the trial timeline: when each final segment arrived and was reviewed, and when
+    # coaching for a turn was requested and ready (fresh model answers only, not reused results).
+    final_at: dict[tuple[str, str], datetime] = field(default_factory=dict)
+    reviewed_at: dict[tuple[str, str], datetime] = field(default_factory=dict)
+    coached_at: dict[str, tuple[datetime, datetime, str]] = field(default_factory=dict)
 
     def snapshot(self) -> SessionView:
         # Callers own snapshots; nested models must not alias stored history.
@@ -109,9 +122,18 @@ class SessionStore:
             session.revision += 1
             return processed.model_copy(deep=True)
 
-    def end(self, session_id: str) -> SessionView:
+    def pending_reviews(self, session_id: str) -> int:
+        with self._lock:
+            return sum(1 for record in self._get(session_id).transcripts.values()
+                       if record.segment.is_final and record.turn is None)
+
+    def end(self, session_id: str, discard_pending_reviews: bool = False) -> SessionView:
         with self._lock:
             session = self._get(session_id)
+            if session.ended_at is None and not discard_pending_reviews:
+                pending = self.pending_reviews(session_id)
+                if pending:
+                    raise PendingReviews(pending)
             if session.ended_at is None:
                 session.ended_at = datetime.now(timezone.utc)
                 session.revision += 1
@@ -181,6 +203,54 @@ class SessionStore:
             session.last_coached = turn_id
             return deepcopy(stored[2])
 
+    def mark_coached(self, session_id: str, turn_id: str, requested_at: datetime, provider: str) -> None:
+        with self._lock:
+            self._get(session_id).coached_at.setdefault(turn_id, (requested_at, datetime.now(timezone.utc), provider))
+
+    def timeline(self, session_id: str) -> list[dict]:
+        """Per customer turn: when the customer stopped speaking, the final caption arrived, the rep confirmed
+        it, and the suggestion was ready; and whether the rep had started answering before the suggestion.
+
+        Speech times are estimates: each source's media clock is anchored when its first audio frame reached
+        this server, so network delay shifts them slightly. Typed turns have no speech times.
+        """
+        with self._lock:
+            session = self._get(session_id)
+
+            def at(source_id, ms):
+                origin = session.source_starts.get(source_id)
+                return None if origin is None else origin + timedelta(milliseconds=ms)
+
+            replies = sorted(start for record in session.transcripts.values()
+                             if record.turn and record.turn.speaker == Speaker.SALESPERSON and record.segment.is_final
+                             and (start := at(record.segment.source_id, record.segment.start_ms)) is not None)
+            rows = []
+            for key, record in session.transcripts.items():
+                if not (record.turn and record.turn.speaker == Speaker.CUSTOMER):
+                    continue
+                speech_end = at(record.segment.source_id, record.segment.end_ms)
+                final, reviewed = session.final_at.get(key), session.reviewed_at.get(key)
+                requested, ready, provider = session.coached_at.get(record.turn.turn_id, (None, None, None))
+                answer = next((start for start in replies if speech_end and start > speech_end), None)
+                seconds = lambda a, b: round((b - a).total_seconds(), 1) if a and b else None
+                rows.append({
+                    "turn_id": record.turn.turn_id, "text": record.turn.text, "provider": provider,
+                    "speech_end_at": speech_end, "caption_final_at": final, "reviewed_at": reviewed,
+                    "coaching_requested_at": requested, "suggestion_ready_at": ready,
+                    "seconds": {"transcription": seconds(speech_end, final), "review": seconds(final, reviewed),
+                                "waiting_to_coach": seconds(reviewed, requested), "coaching": seconds(requested, ready),
+                                "speech_end_to_suggestion": seconds(speech_end, ready)},
+                    "rep_answer_started_at": answer,
+                    "rep_answered_before_suggestion": None if not (answer and ready) else answer < ready,
+                })
+            return sorted(rows, key=lambda row: row["speech_end_at"] or row["caption_final_at"] or datetime.max.replace(tzinfo=timezone.utc))
+
+    def all_coaching(self, session_id: str) -> dict[str, tuple[tuple[str, ...], dict]]:
+        """Every stored coaching result by turn, with the context turn IDs each was drawn from."""
+        with self._lock:
+            return {turn_id: (context, deepcopy(result))
+                    for turn_id, (context, _, result) in self._get(session_id).coaching.items()}
+
     def latest_coaching(self, session_id: str) -> tuple[str, tuple[str, ...], dict] | None:
         """The most recently requested coaching and the context turn IDs it was drawn from."""
         with self._lock:
@@ -224,6 +294,8 @@ class SessionStore:
                     record.turn = self.add_turn(session_id, TurnInput(
                         speaker=segment.speaker, text=segment.text,
                     ))
+            if segment.is_final:
+                session.final_at.setdefault(key, datetime.now(timezone.utc))
             session.transcripts[key] = record
             session.revision += 1
             return record.model_copy(deep=True)
@@ -242,6 +314,7 @@ class SessionStore:
                     return record.model_copy(deep=True)
                 raise TranscriptConflict("Transcript already analysed")
             record.turn = self.add_turn(session_id, TurnInput(speaker=review.speaker, text=review.text))
+            session.reviewed_at[(review.source_id, review.segment_id)] = datetime.now(timezone.utc)
             record.reviewed_text = review.text
             return record.model_copy(deep=True)
 
