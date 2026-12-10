@@ -46,3 +46,14 @@ def test_workspace_scores_a_blind_review_when_ml_is_installed():
     scores = result.json()["scores"]["external_review"]
     assert scores["count"] == scores["rules-v0.2"]["correct"] == 1
     assert "tfidf_logistic" in scores
+
+
+def test_coaching_page_links_to_the_captured_call_guide():
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+
+    client = TestClient(create_app())
+    assert 'href="/workspace/captured-calls"' in client.get("/").text
+    guide = client.get("/workspace/captured-calls")
+    assert guide.status_code == 200 and guide.headers["cache-control"] == "no-cache"
+    assert "<h1>Open a captured call</h1>" in guide.text and 'href="/workspace/voice-guide"' in guide.text

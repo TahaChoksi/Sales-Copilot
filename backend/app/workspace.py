@@ -47,6 +47,11 @@ def workspace():
     return FileResponse(UI / "index.html", headers=REVALIDATE)
 
 
+@router.get("/workspace/captured-calls", include_in_schema=False)
+def captured_calls_guide():
+    return FileResponse(UI / "captured-calls.html", headers=REVALIDATE)
+
+
 @router.get("/workspace/voice-guide", include_in_schema=False)
 def voice_guide():
     return FileResponse(PROJECT / "backend/VOICE.md", media_type="text/plain")
