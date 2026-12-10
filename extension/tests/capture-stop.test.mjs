@@ -216,3 +216,29 @@ for (const coachingReady of [true, false]) {
     assert.equal(element('precheck').disabled, false);
   });
 }
+
+test('a saved hosted backend is used for every request, with the Access login cookie', async () => {
+  const elements = new Map();
+  const element = id => {
+    if (!elements.has(id)) elements.set(id, {addEventListener() {}, querySelectorAll: () => []});
+    return elements.get(id);
+  };
+  element('provider').value = 'scribe';
+  const calls = [];
+  const context = vm.createContext({
+    document: {getElementById: element}, location: {origin: 'chrome-extension://demo'}, URL,
+    window: {addEventListener() {}}, URLSearchParams, AbortSignal,
+    chrome: {storage: {local: {get: async () => ({backendUrl: 'https://copilot.example.com'})}}},
+    fetch: async (url, options) => {
+      calls.push([url, options.credentials]);
+      return {ok: false, status: 403, json: async () => ({})};
+    },
+  });
+  vm.runInContext(script, context);
+  await context.preCallCheck();
+  assert.deepEqual(calls[0], ['https://copilot.example.com/api/v2/capture/readiness?provider=scribe&extension_origin=chrome-extension%3A%2F%2Fdemo', 'include']);
+  // A 403 from Cloudflare Access points the rep at signing in, not at starting a local backend.
+  assert.match(element('check-transcription').textContent, /Can't reach https:\/\/copilot\.example\.com\. .*sign in/);
+  assert.equal(element('backend-signin').hidden, false);
+  assert.equal(element('backend-signin').href, 'https://copilot.example.com/');
+});

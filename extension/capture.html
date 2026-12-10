@@ -42,7 +42,16 @@
         <button id="end-session" type="button" class="secondary" disabled>End session after review</button>
       </div>
     </form>
-    <details class="connection"><summary>Connection details</summary><p id="origin"></p></details>
+    <details class="connection"><summary>Connection details</summary>
+      <form id="backend-form">
+        <label>Backend address<input id="backend-url" type="url" required placeholder="http://127.0.0.1:8000" autocomplete="off"></label>
+        <p class="muted">Leave as <code>http://127.0.0.1:8000</code> for a backend on this computer, or enter your hosted address (https).</p>
+        <button type="submit" class="secondary">Save address</button>
+      </form>
+      <p id="backend-status" role="status" class="muted"></p>
+      <p><a id="backend-signin" target="_blank" rel="noopener" hidden>Sign in to the hosted backend</a></p>
+      <p id="origin"></p>
+    </details>
   </section>
   <section class="card session" aria-labelledby="transcript-title">
     <div class="section-header"><h2 id="transcript-title">Call transcript</h2><button type="button" class="secondary" id="panel" disabled>Open Meet panel</button></div>
