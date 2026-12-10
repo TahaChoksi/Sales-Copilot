@@ -2,6 +2,7 @@
 import json
 import logging
 import os
+from dataclasses import replace
 import sqlite3
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
@@ -77,7 +78,7 @@ def generate(endpoint: OllamaEndpoint, model: str, context: dict) -> Advice:
         body["format"] = schema
     body["messages"] = [{"role": "system", "content": instruction},
                         {"role": "user", "content": json.dumps(context)}]
-    response = endpoint.request("chat", body)
+    response = endpoint.request("chat", body, timeout=endpoint.chat_timeout)
     return Advice.model_validate_json(response["message"]["content"])
 
 
@@ -107,12 +108,28 @@ def provider_order() -> list[str]:
     return names
 
 
-def ollama_coach():
+OLLAMA_TIMEOUT_SECONDS = 90           # alone, a slow local model still gets to answer
+OLLAMA_TIMEOUT_WITH_FALLBACK = 20     # with a provider after it, hand over before the moment has passed
+
+
+def ollama_timeout(has_fallback: bool) -> int:
+    configured = os.getenv("SALES_COPILOT_OLLAMA_TIMEOUT", "").strip()
+    if configured:
+        try:
+            if 1 <= int(configured) <= 600:
+                return int(configured)
+        except ValueError:
+            pass
+        raise Unconfigured("Set SALES_COPILOT_OLLAMA_TIMEOUT to a whole number of seconds from 1 to 600.")
+    return OLLAMA_TIMEOUT_WITH_FALLBACK if has_fallback else OLLAMA_TIMEOUT_SECONDS
+
+
+def ollama_coach(has_fallback: bool = False):
     model = os.getenv("SALES_COPILOT_LLM_MODEL")
     if not model:
         raise Unconfigured("Set SALES_COPILOT_LLM_MODEL to a model served by the configured Ollama endpoint.")
     try:
-        endpoint = OllamaEndpoint.configured()
+        endpoint = replace(OllamaEndpoint.configured(), chat_timeout=ollama_timeout(has_fallback))
     except OllamaConfigurationError as exc:
         raise Unconfigured(str(exc)) from None
     return ("ollama", model, endpoint.base_url), lambda context: generate(endpoint, model, context)
@@ -178,9 +195,20 @@ def coaching_check() -> dict:
 def configured_coaches() -> tuple[list, list[str]]:
     """The usable providers in preference order, and how to enable each one that is not set up."""
     coaches, problems = [], []
-    for name in provider_order():
+    names = provider_order()
+    for index, name in enumerate(names):
         try:
-            coaches.append({"ollama": ollama_coach, "claude": claude_coach}[name]())
+            if name == "ollama":
+                # Ollama waits less when a configured provider can take over after it.
+                later = []
+                for other in names[index + 1:]:
+                    try:
+                        later.append({"claude": claude_coach}[other]())
+                    except (Unconfigured, KeyError):
+                        pass
+                coaches.append(ollama_coach(has_fallback=bool(later)))
+            else:
+                coaches.append(claude_coach())
         except Unconfigured as exc:
             problems.append(str(exc))
     return coaches, problems
