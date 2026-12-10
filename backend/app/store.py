@@ -50,6 +50,8 @@ class _Session:
     # Coaching per customer turn: (context turn IDs, (model, endpoint), result).
     coaching: dict[str, tuple[tuple[str, ...], tuple, dict]] = field(default_factory=dict)
     last_coached: str | None = None
+    # Bumped whenever turns, their order or the session status change, so viewers know to re-read.
+    revision: int = 0
 
     def snapshot(self) -> SessionView:
         # Callers own snapshots; nested models must not alias stored history.
@@ -104,6 +106,7 @@ class SessionStore:
                 analysis=analysis,
             )
             session.turns.append(processed)
+            session.revision += 1
             return processed.model_copy(deep=True)
 
     def end(self, session_id: str) -> SessionView:
@@ -111,6 +114,7 @@ class SessionStore:
             session = self._get(session_id)
             if session.ended_at is None:
                 session.ended_at = datetime.now(timezone.utc)
+                session.revision += 1
             return session.snapshot()
 
     def read_transcripts(self, session_id: str) -> TranscriptHistory:
@@ -153,6 +157,10 @@ class SessionStore:
             view.turns.sort(key=lambda turn: completed.get(turn.turn_id, turn.received_at))
             view.state = conversation_state(view.turns)
             return view
+
+    def revision(self, session_id: str) -> int:
+        with self._lock:
+            return self._get(session_id).revision
 
     def read_coaching(self, session_id: str, turn_id: str, context: tuple[str, ...], source: tuple) -> dict | None:
         """Stored coaching for this turn, if generated from the same context turns by the same model."""
@@ -217,6 +225,7 @@ class SessionStore:
                         speaker=segment.speaker, text=segment.text,
                     ))
             session.transcripts[key] = record
+            session.revision += 1
             return record.model_copy(deep=True)
 
     def review_transcript(self, session_id: str, review: TranscriptReview) -> TranscriptRecord:

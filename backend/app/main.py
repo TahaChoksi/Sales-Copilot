@@ -12,6 +12,7 @@ from typing import Literal
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, status
 from pydantic import ValidationError
 
+from app.events import events_router
 from app.ollama import OllamaConfigurationError, OllamaEndpoint
 from app.model_coaching import examples_router, model_router
 from app.workspace import router as workspace_router, assets
@@ -36,6 +37,7 @@ def create_app(transcriber: Transcriber | None = None) -> FastAPI:
     store = SessionStore()
     app.include_router(model_router(store))
     app.include_router(examples_router())
+    app.include_router(events_router(store))
     model_path = os.environ.get("SALES_COPILOT_SPEECH_MODEL")
     if transcriber is None and model_path:
         transcriber = LocalTranscriber(Path(model_path))
