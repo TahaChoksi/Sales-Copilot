@@ -1,7 +1,18 @@
 export {};
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const session = new URLSearchParams(location.search).get("session");
-const origin = "http://127.0.0.1:8000";
+const params = new URLSearchParams(location.search);
+const session = params.get("session");
+// The capture page passes its backend: this computer by default, or a hosted https address.
+function backendFrom(value: string | null): string {
+  try {
+    const url = new URL(value || "");
+    if (url.protocol === "https:" && !url.username && !url.password) return url.origin;
+  } catch {
+    // Fall through to the local backend.
+  }
+  return "http://127.0.0.1:8000";
+}
+const origin = backendFrom(params.get("backend"));
 const path = (version: number) => origin + "/api/v" + version + "/sessions/" + encodeURIComponent(session || "");
 el<HTMLAnchorElement>("full").href = origin + "/coach?session=" + encodeURIComponent(session || "");
 
@@ -32,7 +43,7 @@ function mediaTime(ms: number): string {
 }
 
 async function request(url: string, body?: object) {
-  const response = await fetch(url, {signal: AbortSignal.timeout(body ? 100000 : 5000),
+  const response = await fetch(url, {signal: AbortSignal.timeout(body ? 100000 : 5000), credentials: "include",
     ...(body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {})});
   if (!response.ok) {
     const detail = (await response.json()).detail;

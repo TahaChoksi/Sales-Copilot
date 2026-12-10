@@ -1,5 +1,41 @@
-const API = "http://127.0.0.1:8000";
-const WS = "ws://127.0.0.1:8000";
+// The backend runs on this computer by default. A hosted backend (behind Cloudflare Access) is set under
+// Connection details; Chrome grants access to that one host when the rep saves it.
+const LOCAL_API = "http://127.0.0.1:8000";
+let API = LOCAL_API;
+let WS = "ws://127.0.0.1:8000";
+const backendReady = loadBackend();
+
+function backendOrigin(value: string): string | null {
+  try {
+    const url = new URL(value.trim());
+    if (url.username || url.password || (url.pathname !== "/" && url.pathname !== "") || url.search || url.hash) return null;
+    if (url.protocol === "https:") return url.origin;
+    return url.origin === LOCAL_API || url.origin === "http://localhost:8000" ? LOCAL_API : null;
+  } catch {
+    return null;
+  }
+}
+function useBackend(origin: string): void {
+  API = origin;
+  WS = origin.replace(/^http/, "ws");
+}
+async function loadBackend(): Promise<void> {
+  try {
+    const stored = (await chrome.storage.local.get("backendUrl")).backendUrl;
+    const origin = typeof stored === "string" ? backendOrigin(stored) : null;
+    if (origin) useBackend(origin);
+  } catch {
+    // No extension storage (tests): stay on the local backend.
+  }
+}
+// Every request carries the Cloudflare Access login cookie when the backend is hosted.
+async function call(path: string, init: RequestInit = {}): Promise<Response> {
+  await backendReady;
+  return fetch(API + path, {credentials: "include", ...init});
+}
+const unreachable = () => API === LOCAL_API
+  ? "Start the local backend on port 8000, then try again. See Connection details for your extension origin."
+  : `Can't reach ${API}. Check the backend address in Connection details, and sign in to it in a Chrome tab.`;
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const form = $<HTMLFormElement>("capture-form");
 const statusElement = $("status");
@@ -42,7 +78,7 @@ async function attachSession(id: string): Promise<void> {
   $<HTMLAnchorElement>("workspace-link").href = API + "/coach?session=" + encodeURIComponent(id);
   try {
     await chrome.sidePanel.setOptions({tabId: meetingTabId(), enabled: true,
-      path: "panel.html?session=" + encodeURIComponent(id)});
+      path: "panel.html?session=" + encodeURIComponent(id) + "&backend=" + encodeURIComponent(API)});
     $<HTMLButtonElement>("panel").disabled = false;
   } catch {
     $<HTMLButtonElement>("panel").disabled = true;
@@ -54,13 +90,14 @@ async function restoreSession(): Promise<void> {
   const key = meetingKey();
   const id = (await chrome.storage.session.get(key))[key];
   if (typeof id !== "string") return;
-  const path = API + "/api/v1/sessions/" + encodeURIComponent(id);
-  const response = await fetch(path, {signal: AbortSignal.timeout(5000)});
+  await backendReady;
+  const path = "/api/v1/sessions/" + encodeURIComponent(id);
+  const response = await call(path, {signal: AbortSignal.timeout(5000)});
   if (response.status === 404) { await chrome.storage.session.remove(key); return; }
   if (!response.ok) throw Error("Cannot restore the previous session.");
   const session = await response.json();
   if (session.status !== "active") { await chrome.storage.session.remove(key); return; }
-  const history = await fetch(path + "/transcripts", {signal: AbortSignal.timeout(5000)});
+  const history = await call(path + "/transcripts", {signal: AbortSignal.timeout(5000)});
   if (!history.ok) throw Error("Cannot restore the review queue.");
   await attachSession(id);
   $<HTMLInputElement>("product").value = session.product.name;
@@ -77,9 +114,9 @@ async function checkReadiness(): Promise<void> {
   const query = new URLSearchParams({provider: $<HTMLSelectElement>("provider").value,
     extension_origin: location.origin});
   let response;
-  try { response = await fetch(API + "/api/v2/capture/readiness?" + query, {signal: AbortSignal.timeout(5000)}); }
-  catch { throw Error("Start the local backend on port 8000, then retry capture. See Connection details for your extension origin."); }
-  if (!response.ok) throw Error("Update and restart the local backend, then retry capture.");
+  try { response = await call("/api/v2/capture/readiness?" + query, {signal: AbortSignal.timeout(5000)}); }
+  catch { throw Error(unreachable()); }
+  if (!response.ok) throw Error(response.status === 403 ? unreachable() : "Update and restart the backend, then retry capture.");
   const {blockers, warnings} = await response.json();
   $("readiness").textContent = warnings.join(" ");
   if (blockers.length) throw Error(blockers.join(" "));
@@ -92,7 +129,7 @@ function append(id: string, text: string): void {
 }
 
 async function post(path: string, data: unknown = {}, timeoutMs = 10000): Promise<Record<string, unknown>> {
-  const response = await fetch(API + path, {method: "POST", headers: {"Content-Type": "application/json"},
+  const response = await call(path, {method: "POST", headers: {"Content-Type": "application/json"},
     body: JSON.stringify(data), signal: AbortSignal.timeout(timeoutMs)});
   if (!response.ok) {
     const detail = (await response.json()).detail;
@@ -368,7 +405,7 @@ async function endSession(discardPendingReviews: boolean): Promise<void> {
   endButton.disabled = true;
   let response: Response;
   try {
-    response = await fetch(`${API}/api/v1/sessions/${sessionId}/end`, {method: "POST",
+    response = await call(`/api/v1/sessions/${sessionId}/end`, {method: "POST",
       headers: {"Content-Type": "application/json"}, signal: AbortSignal.timeout(10000),
       body: JSON.stringify({discard_pending_reviews: discardPendingReviews})});
   } catch {
@@ -434,8 +471,8 @@ async function preCallCheck(): Promise<void> {
   $("flow-audio").textContent = $("flow-text").textContent = "";
   try {
     const query = new URLSearchParams({provider: $<HTMLSelectElement>("provider").value, extension_origin: location.origin});
-    const response = await fetch(API + "/api/v2/capture/readiness?" + query, {signal: AbortSignal.timeout(5000)});
-    if (!response.ok) throw Error("Update and restart the local backend, then run the check again.");
+    const response = await call("/api/v2/capture/readiness?" + query, {signal: AbortSignal.timeout(5000)});
+    if (!response.ok) throw Error(response.status === 403 ? unreachable() : "Update and restart the backend, then run the check again.");
     const ready = await response.json();
     $("check-transcription").textContent = ready.transcription.ready ? "Ready." : "Not ready. " + ready.transcription.problems.join(" ");
     $("flow-audio").textContent = ready.data_flow.audio;
@@ -445,7 +482,7 @@ async function preCallCheck(): Promise<void> {
       return;
     }
     $("check-coaching").textContent = "Asking for a suggestion on a fictional customer line…";
-    const check = await fetch(API + "/api/v2/coaching/check", {method: "POST", signal: AbortSignal.timeout(100000)});
+    const check = await call("/api/v2/coaching/check", {method: "POST", signal: AbortSignal.timeout(100000)});
     const sample = await check.json().catch(() => ({}));
     if (!check.ok) {
       $("check-coaching").textContent = "Not ready. " + (typeof sample.detail === "string" ? sample.detail : "The coaching check failed.");
@@ -459,10 +496,46 @@ async function preCallCheck(): Promise<void> {
       + notes;
   } catch (error) {
     $("check-transcription").textContent = error instanceof Error && error.name !== "TimeoutError" && !(error instanceof TypeError)
-      ? error.message : "Start the local backend on port 8000, then run the check again.";
+      ? error.message : unreachable();
     $("check-coaching").textContent = "";
   } finally {
     button.disabled = false;
   }
 }
 $("precheck").addEventListener("click", () => { void preCallCheck(); });
+
+// Backend address setting. A hosted address needs Chrome's permission for that one host, and the rep must
+// sign in to it once in a normal tab so Chrome holds the Cloudflare Access login cookie.
+function showBackend(): void {
+  $<HTMLInputElement>("backend-url").value = API;
+  const signIn = $<HTMLAnchorElement>("backend-signin");
+  signIn.hidden = API === LOCAL_API;
+  signIn.href = API + "/";
+  if (!sessionId) $<HTMLAnchorElement>("workspace-link").href = API + "/";
+}
+$("backend-form").addEventListener("submit", event => {
+  event.preventDefault();
+  void (async () => {
+    const status = $("backend-status");
+    const origin = backendOrigin($<HTMLInputElement>("backend-url").value);
+    if (!origin) {
+      status.textContent = "Enter an https address such as https://copilot.example.com, or http://127.0.0.1:8000.";
+      return;
+    }
+    if (sessionId || sources.length) {
+      status.textContent = "End the current session before changing the backend.";
+      return;
+    }
+    // Asked from the click, so Chrome shows its permission prompt for this host only.
+    if (origin !== LOCAL_API && !await chrome.permissions.request({origins: [origin + "/*"]})) {
+      status.textContent = "Chrome didn't allow access to " + origin + ", so the address wasn't changed.";
+      return;
+    }
+    await chrome.storage.local.set({backendUrl: origin});
+    useBackend(origin);
+    showBackend();
+    status.textContent = origin === LOCAL_API ? "Using the backend on this computer."
+      : "Saved. Sign in once with the link below, then run the pre-call check.";
+  })();
+});
+void backendReady.then(showBackend);

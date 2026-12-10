@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": false, "outDir": "build", "lib": ["es2022", "dom"], "types": [] },
+  "include": ["src/access.ts"]
+}

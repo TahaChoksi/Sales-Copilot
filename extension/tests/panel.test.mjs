@@ -149,3 +149,26 @@ test('reopening the panel restores coaching without asking again, until its cont
   assert.equal(page.el('reply').textContent, '');
   assert.equal(page.el('analyze').hidden, false);
 });
+
+test('the panel uses the backend the capture page passed, sending the Access login cookie', async () => {
+  for (const [backend, expected] of [['https://copilot.example.com', 'https://copilot.example.com'],
+    ['javascript:alert(1)', 'http://127.0.0.1:8000'], [null, 'http://127.0.0.1:8000']]) {
+    const calls = [];
+    const elements = new Map();
+    const el = id => elements.get(id) ?? elements.set(id, {children: [], replaceChildren() {}, append() {}}).get(id);
+    const context = vm.createContext({
+      URLSearchParams, AbortSignal, URL,
+      location: {search: '?session=demo' + (backend ? '&backend=' + encodeURIComponent(backend) : '')},
+      document: {getElementById: el, querySelectorAll: () => [], createElement: () => ({append() {}})},
+      window: {setInterval() {}},
+      fetch: async (url, options) => {
+        calls.push([url, options.credentials]);
+        return {ok: true, json: async () => url.endsWith('/transcripts') ? {segments: []} : {status: 'active', turns: []}};
+      },
+    });
+    vm.runInContext(readFileSync(new URL('../build/panel.js', import.meta.url), 'utf8').replace(/^export \{\};?$/m, ''), context);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(calls.length > 0 && calls.every(([url, credentials]) => url.startsWith(expected + '/') && credentials === 'include'));
+    assert.equal(el('full').href, expected + '/coach?session=demo');
+  }
+});
