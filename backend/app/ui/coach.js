@@ -151,7 +151,9 @@ function draft(result, findings) {
         h("button", {type: "button", onclick: openFeedback, text: "Correct this reply"})]),
       h("details", {class: "about", ontoggle: event => { if (event.target.open) event.target.scrollIntoView({block: "nearest", behavior: reduceMotion.matches ? "auto" : "smooth"}); }}, [h("summary", {text: "About this reply"}),
         h("p", {text: "Drafted only from the lines you reviewed and your approved facts." + tone}),
-        h("p", {class: "model-id", title: result.model, text: "Runs on the Ollama model set up for this app."})])])])]);
+        h("p", {class: "model-id", title: result.model, text: result.provider === "claude"
+          ? "Written by Claude through Anthropic’s API, so these lines were sent to Anthropic."
+          : "Runs on the Ollama model set up for this app."})])])])]);
 }
 
 function showEvidence(n) {

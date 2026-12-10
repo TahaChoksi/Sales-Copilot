@@ -333,3 +333,91 @@ def test_coaching_is_kept_with_the_session_until_its_context_changes(monkeypatch
     assert client.post(url + "/analysis", json={"turn_id": second}).json()["model"] == "fixture-other"
     assert len(contexts) == 3
 
+
+
+class FakeClaude:
+    """Records the request and returns a canned parsed reply instead of calling the API."""
+    calls = []
+    reply = None
+    stop_reason = "end_turn"
+
+    def __init__(self, **options):
+        self.options = options
+        self.beta = self
+        self.messages = self
+
+    def parse(self, **request):
+        from types import SimpleNamespace
+        FakeClaude.calls.append(request)
+        return SimpleNamespace(stop_reason=FakeClaude.stop_reason, parsed_output=FakeClaude.reply)
+
+
+@pytest.fixture
+def claude(monkeypatch):
+    FakeClaude.calls, FakeClaude.reply, FakeClaude.stop_reason = [], None, "end_turn"
+    monkeypatch.setattr(model_coaching.anthropic, "Anthropic", FakeClaude)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-only")
+    return FakeClaude
+
+
+def test_claude_takes_over_when_ollama_fails_and_reports_the_provider(conversation, monkeypatch, claude):
+    client, session, (_, customer, _) = conversation
+    monkeypatch.setenv("SALES_COPILOT_LLM_MODEL", "fixture")
+    def unreachable(endpoint, model, context):
+        raise ConnectionRefusedError()
+    monkeypatch.setattr(model_coaching, "generate", unreachable)
+    claude.reply = model_coaching.Advice(findings=[{"kind": "goal", "observation": "Wants a trial.",
+                                                    "turn_id": customer, "quote": "a trial"}],
+                                         suggested_reply="Shall we start one today?")
+    result = client.post(f"/api/v2/sessions/{session}/analysis", json={"turn_id": customer}).json()
+    assert (result["provider"], result["model"]) == ("claude", "claude-opus-5-5")
+    assert result["advice"]["findings"][0]["start"] == 7
+    request = claude.calls[0]
+    assert request["output_format"] is model_coaching.Advice
+    assert request["fallbacks"] == "default" and request["system"] == model_coaching.INSTRUCTION
+    assert [t["turn_id"] for t in json.loads(request["messages"][0]["content"])["turns"]][-1] == customer
+    # The stored Claude result is reused while Ollama is still down, without another call.
+    assert client.post(f"/api/v2/sessions/{session}/analysis", json={"turn_id": customer}).json() == result
+    assert len(claude.calls) == 1
+
+
+def test_ollama_answers_first_and_claude_is_never_called(conversation, monkeypatch, claude):
+    client, session, (_, customer, _) = conversation
+    monkeypatch.setenv("SALES_COPILOT_LLM_MODEL", "fixture")
+    monkeypatch.setattr(model_coaching, "generate",
+                        lambda endpoint, model, context: model_coaching.Advice(findings=[], suggested_reply=None))
+    result = client.post(f"/api/v2/sessions/{session}/analysis", json={"turn_id": customer}).json()
+    assert result["provider"] == "ollama" and claude.calls == []
+
+
+def test_provider_order_can_keep_coaching_local(conversation, monkeypatch, claude):
+    client, session, (_, customer, _) = conversation
+    monkeypatch.setenv("SALES_COPILOT_COACH_PROVIDERS", "ollama")
+    monkeypatch.setenv("SALES_COPILOT_LLM_MODEL", "fixture")
+    def unreachable(endpoint, model, context):
+        raise ConnectionRefusedError()
+    monkeypatch.setattr(model_coaching, "generate", unreachable)
+    assert client.post(f"/api/v2/sessions/{session}/analysis", json={"turn_id": customer}).status_code == 502
+    assert claude.calls == []
+    monkeypatch.setenv("SALES_COPILOT_COACH_PROVIDERS", "ollama,gpt")
+    assert client.post(f"/api/v2/sessions/{session}/analysis", json={"turn_id": customer}).status_code == 503
+
+
+def test_claude_refusal_or_invented_quote_is_not_shown(conversation, monkeypatch, claude):
+    client, session, (_, customer, _) = conversation
+    url = f"/api/v2/sessions/{session}/analysis"
+    claude.reply = model_coaching.Advice(findings=[{"kind": "goal", "observation": "Invented.",
+                                                    "turn_id": customer, "quote": "not in the call"}],
+                                         suggested_reply="Reply.")
+    assert client.post(url, json={"turn_id": customer}).status_code == 502
+    claude.reply.findings[0].quote = "a trial"
+    claude.stop_reason = "refusal"
+    assert client.post(url, json={"turn_id": customer}).status_code == 502
+
+
+def test_no_configured_provider_explains_both_options(conversation, monkeypatch):
+    client, session, (_, customer, _) = conversation
+    monkeypatch.delenv("SALES_COPILOT_LLM_MODEL", raising=False)
+    result = client.post(f"/api/v2/sessions/{session}/analysis", json={"turn_id": customer})
+    assert result.status_code == 503
+    assert "SALES_COPILOT_LLM_MODEL" in result.json()["detail"] and "ANTHROPIC_API_KEY" in result.json()["detail"]
