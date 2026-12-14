@@ -21,6 +21,7 @@ class OllamaEndpoint:
     base_url: str
     cloud: bool
     api_key: str = field(repr=False)
+    chat_timeout: int = 90
 
     @classmethod
     def configured(cls):

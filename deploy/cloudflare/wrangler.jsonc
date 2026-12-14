@@ -1,0 +1,32 @@
+// Cloudflare Worker + Container for Pitch Lens. See DEPLOY.md for the steps and what to replace.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pitch-lens",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-10",
+  "observability": { "enabled": true },
+  // Served only on https://app.pitchlens.io, which a Cloudflare Access application protects (DEPLOY.md).
+  // pitchlens.io must be an active zone in this Cloudflare account before the first deploy.
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "app.pitchlens.io", "custom_domain": true }],
+  "containers": [
+    {
+      "class_name": "Backend",
+      "scheduling_policy": "durable_object",
+      "images": { "base": { "dockerfile": "../../Dockerfile" } }
+    }
+  ],
+  "durable_objects": { "bindings": [{ "name": "BACKEND", "class_name": "Backend" }] },
+  "exports": { "Backend": { "type": "durable-object", "storage": "sqlite" } },
+  "vars": {
+    // From Zero Trust > Settings > Custom pages (team domain) and your Access application's overview (AUD tag).
+    "TEAM_DOMAIN": "https://YOUR-TEAM.cloudflareaccess.com",
+    "POLICY_AUD": "replace-with-your-access-application-aud-tag",
+    // The extension's fixed ID (from the "key" in extension/manifest.json).
+    "SALES_COPILOT_EXTENSION_ORIGIN": "chrome-extension://mfcghmnghikncpigfmgnlficihainoli",
+    // No GPU here: coach with Claude, or add "ollama" with SALES_COPILOT_OLLAMA_BASE_URL pointing at your own server.
+    "SALES_COPILOT_COACH_PROVIDERS": "claude"
+  }
+  // Secrets: npx wrangler secret put ELEVENLABS_API_KEY, ANTHROPIC_API_KEY (and OLLAMA_API_KEY if used).
+}

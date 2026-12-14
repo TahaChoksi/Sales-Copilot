@@ -60,6 +60,11 @@ class CreateSession(StrictModel):
     product: ProductContext
 
 
+class EndSession(StrictModel):
+    # Ending makes unreviewed final segments permanently unreviewable, so it must be chosen explicitly.
+    discard_pending_reviews: bool = False
+
+
 class TurnInput(StrictModel):
     speaker: Speaker
     text: str = Field(min_length=1, max_length=2000)

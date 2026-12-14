@@ -1,6 +1,6 @@
 # Google Meet capture harness
 
-User-started, English-first audio capture for the local Sales Copilot backend.
+User-started, English-first audio capture for the local Pitch Lens backend.
 It captures the selected meeting tab and optionally the salesperson's microphone;
 it does not capture video frames or identify individual remote participants.
 
@@ -17,7 +17,7 @@ npm test --prefix extension
 
 Run commands from the repository root. Load `extension/` as an unpacked Chrome
 extension after building. Source is under `src/`; generated `build/` and
-`node_modules/` are ignored. The manifest requests `activeTab`, `tabCapture`, `sidePanel`, `storage`, and access to the loopback backend. Chrome session storage holds the active session ID keyed by Meet tab and meeting path. Transcript text stays out of extension storage. The compact side panel is scoped to the selected Meet tab.
+`node_modules/` are ignored. The manifest requests `activeTab`, `tabCapture`, `sidePanel`, `storage`, and access to the loopback backend. A hosted backend is set under **Connection details** on the capture page; Chrome then asks for access to that one https host, and requests carry its Cloudflare Access login (see [deploy/cloudflare/DEPLOY.md](../deploy/cloudflare/DEPLOY.md)). The manifest's public `key` fixes the extension ID at `mfcghmnghikncpigfmgnlficihainoli` for every install, so set `SALES_COPILOT_EXTENSION_ORIGIN=chrome-extension://mfcghmnghikncpigfmgnlficihainoli` for a local backend too. Chrome session storage holds the active session ID keyed by Meet tab and meeting path. Transcript text stays out of extension storage. The compact side panel is scoped to the selected Meet tab.
 
 On Windows, after configuring your provider and extension origin in PowerShell,
 start the backend from the repository root with

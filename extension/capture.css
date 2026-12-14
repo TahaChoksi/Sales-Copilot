@@ -64,3 +64,8 @@ button:disabled { color: var(--muted); background: var(--page); border-color: va
 blockquote { margin: 10px 0; border-left: 3px solid var(--line); padding-left: 10px; overflow-wrap: anywhere; }
 #quotes { padding-left: 20px; overflow-wrap: anywhere; }
 @media (max-width: 700px) { .capture-layout { grid-template-columns: 1fr; } }
+.precheck { margin: 12px 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.precheck h3 { margin: 0 0 4px; font-size: 1rem; }
+.precheck dl { margin: 10px 0 0; }
+.precheck dt { font-weight: 600; font-size: .88rem; }
+.precheck dd { margin: 0 0 8px; overflow-wrap: anywhere; }

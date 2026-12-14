@@ -1,0 +1,11 @@
+*
+!pyproject.toml
+!README.md
+!backend/
+backend/tests/
+backend/examples/
+**/__pycache__/
+**/*.py[cod]
+# Small reports the rule-based workspace shows.
+!ml/signal_classifier/comparison_v1.json
+!ml/evaluation/baseline_rules_v0_1_dataset_v1_1.json
