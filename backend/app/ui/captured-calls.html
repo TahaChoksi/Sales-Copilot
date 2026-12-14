@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark"><meta name="description" content="How to open a call you captured in Google Meet in the Pitch Lens workspace.">
+<title>Open a captured call · Pitch Lens</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23163b35'/%3E%3Cpath d='M8.5 17h17l-2.2 5.5h-17z' fill='%23c8eb8f'/%3E%3C/svg%3E">
+<link rel="preload" href="/workspace/assets/fonts/source-serif-4-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/workspace/assets/fonts/dm-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/workspace/assets/style.css"><script defer src="/workspace/assets/features.js"></script></head>
+<body class="guide-page">
+<a class="skip" href="#main">Skip to the guide</a>
+<header class="bar"><a class="brand" href="/" aria-label="Pitch Lens home"><span class="mark" aria-hidden="true"></span><span class="brand-name">Pitch Lens</span></a>
+<nav class="bar-links" aria-label="Workspace"><a href="/">Coaching</a><a href="/baseline" aria-label="Rule-based workspace"><span class="long">Rule-based workspace</span><span class="short">Rules</span></a><a href="/?examples" aria-label="Saved examples"><span class="long">Saved examples</span><span class="short">Saved</span></a></nav>
+<details class="menu"><summary>Menu</summary><nav aria-label="Workspace"><a href="/">Coaching</a><a href="/baseline">Rule-based workspace</a><a href="/?examples">Saved examples</a></nav></details></header>
+<main id="main" class="guide">
+  <header class="guide-head">
+    <p class="eyebrow">Google Meet capture</p>
+    <h1>Open a captured call</h1>
+    <p class="guide-lede">A call you capture in Meet is already a session in this workspace. There’s nothing to import: open it from either screen of the extension.</p>
+  </header>
+
+  <section class="guide-ways" aria-labelledby="ways-title">
+    <h2 id="ways-title" class="visually-hidden">Two ways to open it</h2>
+    <article class="way">
+      <figure class="mock mock-capture" aria-hidden="true">
+        <div class="mock-top"><span class="mock-title">Call capture</span><span class="mock-link"><mark data-kind="goal">Open workspace</mark></span></div>
+        <div class="mock-body"><span class="mock-line"></span><span class="mock-line short"></span><span class="mock-pill">Stop capture</span></div>
+      </figure>
+      <p class="eyebrow way-num">From the capture page</p>
+      <h3>Use <q>Open workspace</q> at the top</h3>
+      <p>This is the page the extension opens when you click its icon on a Meet tab. Once capture has started, the link points at that call’s session.</p>
+    </article>
+    <article class="way">
+      <figure class="mock mock-panel" aria-hidden="true">
+        <div class="mock-top"><span class="mock-title">Meet coaching</span></div>
+        <div class="mock-body"><span class="mock-line"></span><span class="mock-line short"></span><span class="mock-link"><mark data-kind="goal">Open session workspace</mark></span></div>
+      </figure>
+      <p class="eyebrow way-num">From the Meet side panel</p>
+      <h3>Use <q>Open session workspace</q> at the bottom</h3>
+      <p>The side panel sits next to the meeting. Its link opens the same session, so you can move between the two without losing your place.</p>
+    </article>
+  </section>
+
+  <section class="guide-section" aria-labelledby="see-title">
+    <h2 id="see-title">What you’ll find there</h2>
+    <dl class="guide-list">
+      <div><dt>The turns you’ve confirmed</dt>
+        <dd>Turns still marked <q>Needs review</q> stay in the extension. Confirm them on the capture page or in the side panel and they appear here.</dd></div>
+      <div><dt>New turns as they arrive</dt>
+        <dd>While the page is open, confirmed turns show up on their own. <q>Refresh turns from Meet</q> fetches them by hand if they don’t.</dd></div>
+      <div><dt>Coaching you already asked for</dt>
+        <dd>If you coached a line in the side panel, its notes and draft reply are waiting here. You don’t need to coach it again.</dd></div>
+    </dl>
+  </section>
+
+  <section class="guide-section" aria-labelledby="missing-title">
+    <h2 id="missing-title">If the call isn’t there</h2>
+    <dl class="guide-list guide-fixes">
+      <div><dt>“We couldn’t find that session.”</dt>
+        <dd>The backend restarted. Sessions and their transcripts live in its memory, so a restart clears them. Keep the backend running until you’ve finished reviewing.</dd></div>
+      <div><dt>You closed the capture page</dt>
+        <dd>Click the extension icon again on the same Meet tab. It reconnects to the session it was capturing, and <q>Open workspace</q> points at it again.</dd></div>
+      <div><dt>The link opens a page that won’t load</dt>
+        <dd>Start the backend. The extension always connects to <code>127.0.0.1:8000</code>, so run it on that port.</dd></div>
+      <div><dt>The session has ended</dt>
+        <dd>It still opens until the backend restarts, and you can still coach its turns. You can’t add or confirm new ones.</dd></div>
+    </dl>
+  </section>
+
+  <footer class="guide-foot">
+    <p>Setting up capture for the first time? <a href="/workspace/voice-guide">Read the full capture setup guide</a> <span class="hint">(plain text)</span></p>
+    <p><a href="/">Back to coaching</a></p>
+  </footer>
+</main>
+</body></html>

@@ -1,4 +1,4 @@
-/* Sales Copilot web app. Tokens first; everything below uses them. */
+/* Pitch Lens web app. Tokens first; everything below uses them. */
 @font-face{font-family:"DM Sans";src:url(/workspace/assets/fonts/dm-sans-latin-wght-normal.woff2) format("woff2");font-weight:100 1000;font-display:swap}
 @font-face{font-family:"Source Serif 4";src:url(/workspace/assets/fonts/source-serif-4-latin-wght-normal.woff2) format("woff2");font-weight:200 900;font-display:swap}
 @font-face{font-family:"Source Serif 4";src:url(/workspace/assets/fonts/source-serif-4-latin-wght-italic.woff2) format("woff2");font-weight:200 900;font-style:italic;font-display:swap}
@@ -54,6 +54,8 @@ html{background:linear-gradient(var(--line),var(--line)) 0 55px/100% 1px no-repe
 html{scrollbar-gutter:stable}
 body{margin:0;background:var(--paper);color:var(--ink);font:400 var(--t-m)/1.55 var(--ui);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 [hidden]{display:none!important}
+/* Saved examples are off on this server (features.js). */
+[data-examples=off] :is(a[href="/?examples"],#open-saved,.needs-examples){display:none!important}
 h1,h2,h3,p{margin:0}
 a{color:inherit;text-underline-offset:3px;text-decoration-thickness:1px;border-radius:4px}
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
@@ -540,3 +542,41 @@ button:disabled,button:disabled:hover,button.primary:disabled,button.primary:dis
 .evmap-dot.is-linked{transform:translate(-50%,-50%) scale(1.15)}
 .evmap-dot:active{transform:translate(-50%,-50%) scale(.94)}
 .evmap-turn:active{transform:translateX(-50%)}
+
+/* Captured-call guide: one reading column, two "where to click" drawings, then reference lists. */
+.guide{max-width:46rem;margin:0 auto;padding:clamp(28px,6vh,64px) var(--page-x) 80px}
+.guide-head h1{font:400 var(--t-h1)/1.06 var(--said);letter-spacing:-.025em;margin:12px 0 14px;text-wrap:balance}
+.guide-lede{font:400 var(--t-said)/1.5 var(--said);color:var(--ink-2);max-width:36rem;text-wrap:pretty}
+.guide-ways{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap);margin:44px 0 8px}
+.way h3{font:600 var(--t-l)/1.3 var(--ui);margin:6px 0 8px;letter-spacing:-.01em}
+.way p:not(.eyebrow){color:var(--ink-2);text-wrap:pretty}
+.way q,.guide-list q{quotes:"“" "”";color:var(--ink)}
+.way-num{margin-top:18px}
+/* A small drawing of each extension screen; only the link to click is highlighted. */
+.mock{margin:0;border:1px solid var(--line);border-radius:var(--r-m);background:var(--sheet);box-shadow:var(--shadow);overflow:hidden;font:500 var(--t-xs)/1.2 var(--ui);color:var(--ink-2)}
+.mock-top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.mock-title{font:400 var(--t-m)/1.2 var(--said);color:var(--ink)}
+.mock-body{display:grid;gap:8px;padding:14px 12px 16px;min-height:96px;align-content:start}
+.mock-line{display:block;height:6px;border-radius:3px;background:color-mix(in srgb,var(--ink-3) 28%,transparent)}
+.mock-line.short{width:62%}
+.mock-pill{justify-self:start;margin-top:4px;padding:5px 10px;border:1px solid var(--line-2);border-radius:var(--r-pill)}
+.mock-panel{max-width:15rem}
+.mock-panel .mock-body{min-height:96px}
+.mock-panel .mock-link{margin-top:auto;padding-top:10px;text-decoration:underline;text-underline-offset:2px;color:var(--ink)}
+.mock-capture .mock-link{color:var(--ink);text-decoration:underline;text-underline-offset:2px}
+.mock mark{font-size:var(--t-s);padding:0 .1em}
+.guide-section{margin-top:56px;padding-top:24px;border-top:1px solid var(--line)}
+.guide-section h2{font:400 1.5rem/1.2 var(--said);letter-spacing:-.015em}
+.guide-list{margin:18px 0 0;display:grid;gap:18px}
+.guide-list>div{display:grid;grid-template-columns:minmax(0,14rem) minmax(0,1fr);column-gap:var(--gap)}
+.guide-list dt{font-weight:600;color:var(--ink)}
+.guide-list dd{margin:0;color:var(--ink-2);text-wrap:pretty}
+.guide-fixes dt{font-family:var(--said);font-weight:500;font-size:var(--t-l)}
+.guide code{font:400 .92em var(--mono);padding:.05em .35em;border-radius:5px;background:var(--paper-2);color:var(--ink)}
+.guide-foot{margin-top:56px;padding-top:24px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px 24px;color:var(--ink-2)}
+.guide-foot a{color:var(--ink)}
+@media (max-width:699px){
+  .guide-ways{grid-template-columns:1fr;gap:40px}
+  .mock-panel{max-width:none}
+  .guide-list>div{grid-template-columns:1fr;row-gap:4px}
+}

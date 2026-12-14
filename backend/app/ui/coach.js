@@ -44,7 +44,38 @@ async function run(action) {
   document.body.classList.add("is-busy");
   try { const done = await action(); if (done) toast(done); }
   catch (error) { toast(error.message, "error"); }
-  finally { busy = false; document.body.classList.remove("is-busy"); }
+  finally {
+    busy = false;
+    document.body.classList.remove("is-busy");
+    // A turn arrived mid-action: show it once the reply has had a moment to land.
+    if (refreshQueued) setTimeout(liveRefresh, 1200);
+  }
+}
+
+/* Live updates: the server sends the session revision whenever turns, their order or the status change
+   (for example a turn confirmed in the Meet extension). Re-read only when it is newer than what is shown. */
+let events = null, refreshQueued = false;
+function follow() {
+  const id = session?.status === "active" ? session.session_id : null;
+  if (events && events.sessionId === id) return;
+  events?.close();
+  events = null;
+  if (!id) return;
+  events = new EventSource(endpoint("v2") + "/events");
+  events.sessionId = id;
+  events.addEventListener("revision", event => {
+    if (events?.sessionId !== session?.session_id) return;
+    const {revision} = JSON.parse(event.data);
+    if (!(revision <= session.revision)) void liveRefresh();
+  });
+  events.addEventListener("gone", () => { events?.close(); events = null; });
+}
+async function liveRefresh() {
+  if (reading || busy) { refreshQueued = true; return; }
+  refreshQueued = false;
+  const focused = document.activeElement?.closest?.(".turn")?.dataset.id;
+  try { await refresh(); } catch { return; }   // the Refresh button stays available as a fallback
+  if (focused) document.querySelector('.turn[data-id="' + CSS.escape(focused) + '"]')?.focus({preventScroll: true});
 }
 
 const endpoint = version => "/api/" + version + "/sessions/" + encodeURIComponent(session.session_id);
@@ -52,24 +83,23 @@ const speakerName = speaker => speaker === "customer" ? "Customer" : "You";
 
 function findingsByTurn() {
   if (!coached) return new Map();
-  const order = new Map(session.turns.map((t, i) => [t.turn_id, i]));
-  const list = coached.result.advice.findings
-    .filter(f => order.has(f.turn_id))
-    .map(f => ({...f, at: session.turns[order.get(f.turn_id)].text.indexOf(f.quote)}))
-    .sort((a, b) => order.get(a.turn_id) - order.get(b.turn_id) || a.at - b.at);
+  // The server places each quote (exact, non-overlapping [start, end) spans) and numbers them in reading order.
+  const known = new Set(session.turns.map(t => t.turn_id));
   const map = new Map();
-  list.forEach((f, i) => { f.n = i + 1; map.set(f.turn_id, [...(map.get(f.turn_id) || []), f]); });
+  for (const f of [...coached.result.advice.findings].sort((a, b) => a.n - b.n)) {
+    if (known.has(f.turn_id)) map.set(f.turn_id, [...(map.get(f.turn_id) || []), f]);
+  }
   return map;
 }
 
 function markedText(text, findings) {
   const parts = [];
   let cursor = 0;
-  for (const f of findings) {
-    if (f.at < cursor || f.at < 0) continue;
-    parts.push(text.slice(cursor, f.at));
+  for (const f of [...findings].sort((a, b) => a.start - b.start)) {
+    if (f.start < cursor || text.slice(f.start, f.end) !== f.quote) continue;
+    parts.push(text.slice(cursor, f.start));
     parts.push(h("mark", {style: "--n:" + f.n + ";--len:" + f.quote.length, "data-kind": f.kind, "data-n": f.n, "aria-label": "evidence " + f.n + ": " + f.quote}, f.quote));
-    cursor = f.at + f.quote.length;
+    cursor = f.end;
   }
   parts.push(text.slice(cursor));
   return parts;
@@ -116,12 +146,17 @@ function draft(result, findings) {
       h("p", {class: "draft-kind"}, reply ? [cites.length ? "Draft reply · based on" : "Draft reply", cites.length && h("span", {class: "rests"}, cites)] : ["No reply suggested"]),
       h("p", {class: "reply", id: "reply"}, reply ? factMarked(reply) : ["Not enough evidence for a reply yet. Ask a question rather than guess."]),
       usedFacts(reply).length > 0 && h("p", {class: "fact-note"}, [h("span", {class: "fact-mark", "aria-hidden": "true"}), "Approved fact, quoted as written"]),
+      result.reply_check?.status === "replaced" && h("p", {class: "fact-note", role: "note",
+        text: "The model’s reply promised “" + result.reply_check.unsupported_claims.join("”, “") +
+          "”, which isn’t in your approved facts, so a safe reply is shown instead. Add the fact if it’s true."}),
       h("div", {class: "draft-actions"}, [
         reply && h("button", {type: "button", class: "primary", id: "copy-reply", onclick: copyReply}, [h("span", {class: "icon-copy", "aria-hidden": "true"}), h("span", {class: "copy-label", text: "Copy reply"})]),
-        h("button", {type: "button", onclick: openFeedback, text: "Correct this reply"})]),
+        h("button", {type: "button", class: "needs-examples", onclick: openFeedback, text: "Correct this reply"})]),
       h("details", {class: "about", ontoggle: event => { if (event.target.open) event.target.scrollIntoView({block: "nearest", behavior: reduceMotion.matches ? "auto" : "smooth"}); }}, [h("summary", {text: "About this reply"}),
         h("p", {text: "Drafted only from the lines you reviewed and your approved facts." + tone}),
-        h("p", {class: "model-id", title: result.model, text: "Runs on the Ollama model set up for this app."})])])])]);
+        h("p", {class: "model-id", title: result.model, text: result.provider === "claude"
+          ? "Written by Claude through Anthropic’s API, so these lines were sent to Anthropic."
+          : "Runs on the Ollama model set up for this app."})])])])]);
 }
 
 function showEvidence(n) {
@@ -157,7 +192,7 @@ function render() {
   clearThread();
   byId("setup").hidden = true;
   byId("session").hidden = false;
-  document.title = session.product.name + " · Sales Copilot";
+  document.title = session.product.name + " · Pitch Lens";
   const customers = session.turns.filter(t => t.speaker === "customer").length;
   byId("eyebrow").textContent = (session.status === "active" ? "Open session" : "Ended session") + " · " +
     session.turns.length + (session.turns.length === 1 ? " reviewed turn" : " reviewed turns");
@@ -225,6 +260,7 @@ function render() {
   for (const who of list.querySelectorAll('.turn[data-speaker="customer"] .who')) who.style.setProperty("--role-w", who.querySelector(".role").offsetWidth + "px");
   layoutNotes();
   drawMap();
+  follow();
   if (fresh) { fresh = false; setTimeout(() => list.classList.remove("is-fresh"), 2400); }
 }
 
@@ -481,9 +517,11 @@ submit("setup", async () => {
   byId("words").focus();
 });
 
+// The server keeps the latest coaching with the session and drops it once later reviews change its context.
+const restoreCoaching = () => { coached = session.coaching ? {turnId: session.coaching.turn_id, result: session.coaching} : null; };
 async function refresh() {
   session = await api(endpoint("v2"));
-  if (coached && !session.turns.some(t => t.turn_id === coached.turnId)) coached = null;
+  if (!failed) restoreCoaching();   // keep a failed attempt on screen rather than an older result
   render();
 }
 byId("refresh").addEventListener("click", () => run(async () => { await refresh(); return "Conversation is up to date."; }));
@@ -657,7 +695,16 @@ for (const dialog of document.querySelectorAll("dialog")) {
 let savedRows = [];
 async function loadExamples() {
   const box = byId("examples");
-  savedRows = await api("/api/v2/examples");
+  try { savedRows = await api("/api/v2/examples"); }
+  catch (error) {
+    // Saving is off (or the database is unreachable): say so in the panel instead of leaving it loading.
+    savedRows = [];
+    box.replaceChildren(h("div", {class: "empty-note"}, [h("p", {class: "said", text: "Saved examples aren’t available."}),
+      h("p", {class: "hint", text: error.message})]));
+    byId("export-examples").hidden = true;
+    byId("saved-hint").hidden = true;
+    return;
+  }
   box.replaceChildren(...savedRows.map(({example, saved_at}) => {
     let armed;
     const remove = h("button", {type: "button", class: "quiet danger", text: "Withdraw"});
@@ -747,6 +794,7 @@ if (id) void run(async () => {
     byId("product").focus();
     return;
   }
+  restoreCoaching();
   render();
 });
 else byId("product").focus();

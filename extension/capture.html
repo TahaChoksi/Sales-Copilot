@@ -2,11 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sales Copilot · Call capture</title><link rel="stylesheet" href="capture.css">
+<title>Pitch Lens · Call capture</title><link rel="stylesheet" href="capture.css">
 </head>
 <body><main>
 <header class="page-header">
-  <div><span class="brand">Sales Copilot</span><h1>Call capture</h1></div>
+  <div><span class="brand">Pitch Lens</span><h1>Call capture</h1></div>
   <a id="workspace-link" href="http://127.0.0.1:8000/" target="_blank" rel="noopener">Open workspace</a>
 </header>
 <div class="capture-layout">
@@ -22,8 +22,19 @@
         <label>Product name <input id="product" required maxlength="120" value="Demo software subscription"></label>
         <label>Verified product facts <textarea id="facts" rows="3" placeholder="One verified fact per line"></textarea></label>
         <label class="check"><input id="coaching" type="checkbox"><span>Enable baseline coaching for quality-checked Local Whisper turns</span></label>
-        <p class="muted">Model coaching sends confirmed text and product facts to the configured Ollama server.</p>
+        <p class="muted">Model coaching sends confirmed text and product facts to the coaching providers listed by the pre-call check.</p>
       </details>
+      <section class="precheck" aria-labelledby="precheck-title">
+        <h3 id="precheck-title">Pre-call check</h3>
+        <p class="muted">Before the call, confirm transcription is set up and coaching answers a fictional customer line.</p>
+        <button type="button" id="precheck" class="secondary">Run pre-call check</button>
+        <dl id="precheck-results" hidden>
+          <dt>Transcription</dt><dd id="check-transcription"></dd>
+          <dt>Coaching</dt><dd id="check-coaching" aria-live="polite"></dd>
+          <dt>Meeting audio goes to</dt><dd id="flow-audio"></dd>
+          <dt>Reviewed text and product facts go to</dt><dd id="flow-text"></dd>
+        </dl>
+      </section>
       <label class="check consent"><input id="consent" type="checkbox" required><span>Participants agreed to the selected provider processing their audio.</span></label>
       <div class="actions">
         <button id="start" type="submit" disabled>Start capture</button>
@@ -31,7 +42,16 @@
         <button id="end-session" type="button" class="secondary" disabled>End session after review</button>
       </div>
     </form>
-    <details class="connection"><summary>Connection details</summary><p id="origin"></p></details>
+    <details class="connection"><summary>Connection details</summary>
+      <form id="backend-form">
+        <label>Backend address<input id="backend-url" type="url" required placeholder="http://127.0.0.1:8000" autocomplete="off"></label>
+        <p class="muted">Leave as <code>http://127.0.0.1:8000</code> for a backend on this computer, or enter your hosted address (https).</p>
+        <button type="submit" class="secondary">Save address</button>
+      </form>
+      <p id="backend-status" role="status" class="muted"></p>
+      <p><a id="backend-signin" target="_blank" rel="noopener" hidden>Sign in to the hosted backend</a></p>
+      <p id="origin"></p>
+    </details>
   </section>
   <section class="card session" aria-labelledby="transcript-title">
     <div class="section-header"><h2 id="transcript-title">Call transcript</h2><button type="button" class="secondary" id="panel" disabled>Open Meet panel</button></div>

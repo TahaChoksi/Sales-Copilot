@@ -1,1 +1,1 @@
-"""Sales Copilot proof-of-concept API."""
+"""Pitch Lens proof-of-concept API."""

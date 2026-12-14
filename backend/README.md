@@ -1,4 +1,4 @@
-# AI Sales Copilot — FastAPI MVP v0.1
+# Pitch Lens — FastAPI MVP v0.1
 
 The default workspace now supports model-based coaching. See the [model setup and API](MODELS.md) for Scribe, Ollama, sentiment, and opt-in feedback.
 
@@ -92,7 +92,7 @@ contracts. Changes to these decisions require agreement before implementation.
 | POST | `/api/v1/sessions` | Start a session with explicit product facts |
 | GET | `/api/v1/sessions/{id}` | Read session and its turns |
 | POST | `/api/v1/sessions/{id}/turns` | Process a salesperson/customer text turn |
-| POST | `/api/v1/sessions/{id}/end` | End a session |
+| POST | `/api/v1/sessions/{id}/end` | End a session. Returns 409 `pending_reviews` with a count while final transcript segments await review; send `{"discard_pending_reviews": true}` to end without them |
 | WS | `/api/v1/sessions/{id}/stream` | Submit JSON transcript turns, receive live analyses |
 
 ### Quick check in Swagger

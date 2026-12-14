@@ -1,4 +1,4 @@
-# Sales Co-Pilot
+# Pitch Lens
 
 A local sales coaching workspace for course and software conversations. The model workflow streams authorized meeting audio to ElevenLabs Scribe, analyzes reviewed turns with an Ollama model, and optionally classifies customer sentiment on-device.
 
@@ -6,6 +6,7 @@ A local sales coaching workspace for course and software conversations. The mode
 
 - [Run the backend and explore the API](backend/README.md)
 - [Set up Google Meet audio capture](backend/VOICE.md)
+- [Host the backend on Cloudflare for pilot users](deploy/cloudflare/DEPLOY.md)
 - [Inspect the buying-signal benchmarks](ml/evaluation/README.md)
 - [Compare the offline trained classifier with the live rules](ml/signal_classifier/README.md)
 - [Contribute a blind review using fictional customer turns](ml/signal_classifier/REVIEW.md)
