@@ -519,7 +519,7 @@ $("backend-form").addEventListener("submit", event => {
     const status = $("backend-status");
     const origin = backendOrigin($<HTMLInputElement>("backend-url").value);
     if (!origin) {
-      status.textContent = "Enter an https address such as https://copilot.example.com, or http://127.0.0.1:8000.";
+      status.textContent = "Enter an https address such as https://app.pitchlens.io, or http://127.0.0.1:8000.";
       return;
     }
     if (sessionId || sources.length) {

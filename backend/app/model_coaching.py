@@ -249,11 +249,15 @@ def sentiment(text):
         return {"status": "unavailable"}
 
 
+EXAMPLES_OFF = ("Saving training examples is turned off on this server. "
+                "Its operator can turn it on with SALES_COPILOT_EXAMPLES_DB.")
+
+
 @contextmanager
 def examples_db():
     path = os.getenv("SALES_COPILOT_EXAMPLES_DB")
     if not path:
-        raise HTTPException(503, "Set SALES_COPILOT_EXAMPLES_DB to enable local training contributions")
+        raise HTTPException(503, EXAMPLES_OFF)
     try:
         with closing(sqlite3.connect(path)) as db, db:
             db.execute("CREATE TABLE IF NOT EXISTS examples (id TEXT PRIMARY KEY, payload TEXT, saved_at TEXT)")
@@ -274,6 +278,11 @@ def check_router():
 
 def examples_router():
     router = APIRouter(prefix="/api/v2/examples")
+
+    @router.get("/status")
+    def examples_status():
+        # Pages hide saved-example controls when saving is off, as on the hosted server.
+        return {"enabled": bool(os.getenv("SALES_COPILOT_EXAMPLES_DB"))}
 
     @router.get("")
     def saved_examples():

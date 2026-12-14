@@ -1,4 +1,4 @@
-# Sales Co-Pilot
+# Pitch Lens
 
 A local sales coaching workspace for course and software conversations. The model workflow streams authorized meeting audio to ElevenLabs Scribe, analyzes reviewed turns with an Ollama model, and optionally classifies customer sentiment on-device.
 

@@ -503,3 +503,23 @@ def test_ollama_waits_less_when_another_provider_can_take_over(monkeypatch):
     monkeypatch.setenv("SALES_COPILOT_OLLAMA_TIMEOUT", "soon")
     coaches, problems = model_coaching.configured_coaches()
     assert [c[0][0] for c in coaches] == ["claude"] and "SALES_COPILOT_OLLAMA_TIMEOUT" in problems[0]
+
+
+def test_examples_status_reports_whether_saving_is_on(monkeypatch, tmp_path):
+    monkeypatch.delenv("SALES_COPILOT_EXAMPLES_DB", raising=False)
+    client = TestClient(create_app())
+    assert client.get("/api/v2/examples/status").json() == {"enabled": False}
+    off = client.get("/api/v2/examples")
+    assert off.status_code == 503
+    assert off.json()["detail"].startswith("Saving training examples is turned off on this server.")
+
+    monkeypatch.setenv("SALES_COPILOT_EXAMPLES_DB", str(tmp_path / "examples.sqlite"))
+    assert client.get("/api/v2/examples/status").json() == {"enabled": True}
+    assert client.get("/api/v2/examples").json() == []
+
+
+@pytest.mark.parametrize("page", ["/", "/baseline", "/workspace/captured-calls"])
+def test_pages_hide_saved_examples_when_saving_is_off(page):
+    client = TestClient(create_app())
+    assert '<script defer src="/workspace/assets/features.js"></script>' in client.get(page).text
+    assert client.get("/workspace/assets/features.js").status_code == 200

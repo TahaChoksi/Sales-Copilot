@@ -1,7 +1,7 @@
 # Serving the coaching model from your own PC
 
 This guide puts an Ollama model on a machine you own (a desktop with a GPU is ideal) and lets each
-user's Sales Copilot backend reach it over HTTPS with a shared key. Only text travels to your PC:
+user's Pitch Lens backend reach it over HTTPS with a shared key. Only text travels to your PC:
 the coached customer line, up to eleven lines before it, and the approved product facts. Audio
 and transcription stay where they are today, on each user's side.
 

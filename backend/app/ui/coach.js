@@ -151,7 +151,7 @@ function draft(result, findings) {
           "”, which isn’t in your approved facts, so a safe reply is shown instead. Add the fact if it’s true."}),
       h("div", {class: "draft-actions"}, [
         reply && h("button", {type: "button", class: "primary", id: "copy-reply", onclick: copyReply}, [h("span", {class: "icon-copy", "aria-hidden": "true"}), h("span", {class: "copy-label", text: "Copy reply"})]),
-        h("button", {type: "button", onclick: openFeedback, text: "Correct this reply"})]),
+        h("button", {type: "button", class: "needs-examples", onclick: openFeedback, text: "Correct this reply"})]),
       h("details", {class: "about", ontoggle: event => { if (event.target.open) event.target.scrollIntoView({block: "nearest", behavior: reduceMotion.matches ? "auto" : "smooth"}); }}, [h("summary", {text: "About this reply"}),
         h("p", {text: "Drafted only from the lines you reviewed and your approved facts." + tone}),
         h("p", {class: "model-id", title: result.model, text: result.provider === "claude"
@@ -192,7 +192,7 @@ function render() {
   clearThread();
   byId("setup").hidden = true;
   byId("session").hidden = false;
-  document.title = session.product.name + " · Sales Copilot";
+  document.title = session.product.name + " · Pitch Lens";
   const customers = session.turns.filter(t => t.speaker === "customer").length;
   byId("eyebrow").textContent = (session.status === "active" ? "Open session" : "Ended session") + " · " +
     session.turns.length + (session.turns.length === 1 ? " reviewed turn" : " reviewed turns");
@@ -695,7 +695,16 @@ for (const dialog of document.querySelectorAll("dialog")) {
 let savedRows = [];
 async function loadExamples() {
   const box = byId("examples");
-  savedRows = await api("/api/v2/examples");
+  try { savedRows = await api("/api/v2/examples"); }
+  catch (error) {
+    // Saving is off (or the database is unreachable): say so in the panel instead of leaving it loading.
+    savedRows = [];
+    box.replaceChildren(h("div", {class: "empty-note"}, [h("p", {class: "said", text: "Saved examples aren’t available."}),
+      h("p", {class: "hint", text: error.message})]));
+    byId("export-examples").hidden = true;
+    byId("saved-hint").hidden = true;
+    return;
+  }
   box.replaceChildren(...savedRows.map(({example, saved_at}) => {
     let armed;
     const remove = h("button", {type: "button", class: "quiet danger", text: "Withdraw"});

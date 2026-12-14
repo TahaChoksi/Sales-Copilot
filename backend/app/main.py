@@ -1,4 +1,4 @@
-"""Sales Copilot v0.1 API.
+"""Pitch Lens v0.1 API.
 
 Run locally: python -m uvicorn app.main:app --reload --host 127.0.0.1
 """
@@ -29,7 +29,7 @@ from app.transcription import LocalTranscriber, Transcriber
 
 def create_app(transcriber: Transcriber | None = None) -> FastAPI:
     app = FastAPI(
-        title="AI Sales Copilot (Prototype)",
+        title="Pitch Lens (Prototype)",
         version="0.1.0",
         description="Model-based sales coaching with optional Scribe or local audio transcription. Not production-ready.",
     )

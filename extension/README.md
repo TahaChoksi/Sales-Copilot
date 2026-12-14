@@ -1,6 +1,6 @@
 # Google Meet capture harness
 
-User-started, English-first audio capture for the local Sales Copilot backend.
+User-started, English-first audio capture for the local Pitch Lens backend.
 It captures the selected meeting tab and optionally the salesperson's microphone;
 it does not capture video frames or identify individual remote participants.
 
