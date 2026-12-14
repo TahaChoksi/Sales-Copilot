@@ -11,7 +11,8 @@ const sheet = document.querySelector('link[rel=stylesheet][href^="/workspace/ass
 const response = sheet && await fetch(BASE + "manifest.json", {cache: "no-store"}).catch(() => null);
 const iterations = response?.ok ? await response.json() : [];
 
-const wanted = innerWidth >= 1024 || new URLSearchParams(location.search).has("tweak");
+// A design tool, not part of the product: shown only when the address has ?tweak.
+const wanted = new URLSearchParams(location.search).has("tweak");
 if (sheet && iterations.length > 1 && wanted) {
   const latest = iterations.length - 1;
   const original = sheet.getAttribute("href");

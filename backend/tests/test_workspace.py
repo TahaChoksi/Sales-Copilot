@@ -22,7 +22,7 @@ def test_workspace_serves_its_assets_and_saved_comparisons():
     assert page.status_code == 200
     assets = Assets()
     assets.feed(page.text)
-    assert len(assets.paths) == 2
+    assert len(assets.paths) == 3
     for path in assets.paths:
         assert client.get(path).status_code == 200
     assert client.get("/workspace/benchmarks").json()["training_examples"] == 42

@@ -1,4 +1,4 @@
-# AI Sales Copilot — FastAPI MVP v0.1
+# Pitch Lens — FastAPI MVP v0.1
 
 The default workspace now supports model-based coaching. See the [model setup and API](MODELS.md) for Scribe, Ollama, sentiment, and opt-in feedback.
 

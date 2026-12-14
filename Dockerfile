@@ -1,4 +1,4 @@
-# Sales Copilot backend for Cloudflare Containers (also runs anywhere Docker does).
+# Pitch Lens backend for Cloudflare Containers (also runs anywhere Docker does).
 # Cloudflare requires linux/amd64; the Worker in deploy/cloudflare starts this image and routes to port 8080.
 FROM python:3.12-slim
 
@@ -11,6 +11,8 @@ COPY backend/app/__init__.py backend/app/__init__.py
 RUN pip install .
 
 COPY backend/ backend/
+COPY ml/signal_classifier/comparison_v1.json ml/signal_classifier/
+COPY ml/evaluation/baseline_rules_v0_1_dataset_v1_1.json ml/evaluation/
 RUN useradd --create-home --uid 10001 copilot && chown -R copilot /app
 USER copilot
 

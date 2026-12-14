@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "Sales Copilot — call capture",
+  "name": "Pitch Lens — call capture",
   "version": "0.1.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvhFPjHJAtKXEuW/bmIANhgMDaPxapo7C2wIOTh/x2kQ0qVJm2CcybU68ABpsu5LJM75QJwR7LZ0WkGfRXJAatYgD4OeGW1z0Pu8idqObldCErswsGfnHGXBXE9cDyjM2HZ+1xT67K4cgYJk5bLddqWSbMAXOt+P+m4vZp5WsEVx+HqLEL1xiQBhW6gnDX1BP1jjQ/Dx2UM+bfO0eZwD0kkhdqQSGKWMfLqOZyghhNwCBfRrUL4lgqgBxU6TaFTdbvFBVOYXQRsfjsBsybnNlYVhwdDhN3NNcnVCPRbuTOcathcYu+U27XvefGAQ/B6wzsWI2Ca+d54H8n8utTI1oNQIDAQAB",
   "minimum_chrome_version": "116",
-  "description": "User-started Google Meet audio capture for a Sales Copilot backend, local or hosted.",
+  "description": "User-started Google Meet audio capture for a Pitch Lens backend, local or hosted.",
   "permissions": [
     "activeTab",
     "tabCapture",

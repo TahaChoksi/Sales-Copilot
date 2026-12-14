@@ -1,13 +1,15 @@
-// Cloudflare Worker + Container for Sales Copilot. See DEPLOY.md for the steps and what to replace.
+// Cloudflare Worker + Container for Pitch Lens. See DEPLOY.md for the steps and what to replace.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "sales-copilot",
+  "name": "pitch-lens",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-10",
   "observability": { "enabled": true },
-  // Serve only on your own domain, which a Cloudflare Access application protects.
+  // Served only on https://app.pitchlens.io, which a Cloudflare Access application protects (DEPLOY.md).
+  // pitchlens.io must be an active zone in this Cloudflare account before the first deploy.
   "workers_dev": false,
-  "routes": [{ "pattern": "copilot.example.com", "custom_domain": true }],
+  "preview_urls": false,
+  "routes": [{ "pattern": "app.pitchlens.io", "custom_domain": true }],
   "containers": [
     {
       "class_name": "Backend",
@@ -22,7 +24,7 @@
     "TEAM_DOMAIN": "https://YOUR-TEAM.cloudflareaccess.com",
     "POLICY_AUD": "replace-with-your-access-application-aud-tag",
     // The extension's fixed ID (from the "key" in extension/manifest.json).
-    "SALES_COPILOT_EXTENSION_ORIGIN": "chrome-extension://EXTENSION-ID",
+    "SALES_COPILOT_EXTENSION_ORIGIN": "chrome-extension://mfcghmnghikncpigfmgnlficihainoli",
     // No GPU here: coach with Claude, or add "ollama" with SALES_COPILOT_OLLAMA_BASE_URL pointing at your own server.
     "SALES_COPILOT_COACH_PROVIDERS": "claude"
   }

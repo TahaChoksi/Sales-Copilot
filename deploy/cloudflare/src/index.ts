@@ -1,4 +1,4 @@
-// Cloudflare front for the Sales Copilot backend.
+// Cloudflare front for the Pitch Lens backend.
 // 1. Every request must carry a valid Cloudflare Access token, or it gets a 403.
 // 2. Valid requests go to one container instance named "main". Sessions live in that instance's memory,
 //    so all users and tabs must reach the same one.
@@ -34,7 +34,7 @@ export class Backend extends DurableObject<Env> {
       try {
         await (this.starting ??= this.start().finally(() => { this.starting = undefined; }));
       } catch {
-        return new Response("Sales Copilot is starting. Try again in a minute.",
+        return new Response("Pitch Lens is starting. Try again in a minute.",
           {status: 503, headers: {"Retry-After": "30"}});
       }
     }
@@ -93,7 +93,7 @@ export default {
       email = (await verifyAccessJwt(token, {teamDomain, audience: env.POLICY_AUD})).email;
     } catch {
       // Missing, malformed, expired, forged or wrong-app tokens all get the same answer.
-      return new Response("Sign in to Sales Copilot through Cloudflare Access, then try again.", {status: 403});
+      return new Response("Sign in to Pitch Lens through Cloudflare Access, then try again.", {status: 403});
     }
     const forwarded = new Request(request);
     // Only the verified identity reaches the backend; a client can't supply its own.
