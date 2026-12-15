@@ -1,0 +1,30 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+.bar{height:56px;display:flex;align-items:center;gap:10px;padding:0 64px;border-bottom:1px solid var(--line);font-weight:650}.bar a{margin-left:auto;font:500 var(--t-s) var(--ui);color:var(--ink-2)}
+main{display:grid;grid-template-columns:380px minmax(0,1fr);gap:56px;padding:40px 64px;max-width:1280px;margin:auto}
+h1{font:400 2.5rem/1.1 var(--said);letter-spacing:-.02em;margin-top:8px}
+.steps{list-style:none;margin:28px 0 0;padding:0;display:grid}
+.steps>li{display:grid;grid-template-columns:28px 1fr;gap:0 12px;padding:14px 0;border-top:1px solid var(--line)}
+.dot{width:22px;height:22px;border-radius:50%;display:grid;place-content:center;font:600 11px/1 var(--ui);border:1.5px solid var(--line-2);color:var(--ink-2);margin-top:1px}
+.ok .dot{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.steps h2{font:600 var(--t-m)/1.4 var(--ui)}.steps p{color:var(--ink-2);font-size:var(--t-s);margin-top:2px}
+.sample{margin-top:10px;background:var(--sheet);border:1px solid var(--line);border-radius:var(--r-m);padding:12px}
+.sample .said{font-size:var(--t-m)}.sample p.you{font:500 var(--t-m)/1.4 var(--ui);color:var(--ink);margin-top:8px}
+.go{display:flex;gap:10px;margin-top:18px;align-items:center}.go button.primary{height:44px;padding:0 22px;font-size:var(--t-m)}
+.call{border-left:1px solid var(--line);padding-left:56px}
+.sources{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:14px}
+.src{border:1px solid var(--line);border-radius:var(--r-m);padding:12px 14px;background:var(--sheet)}.src b{font-weight:600}.src span{display:block;color:var(--ink-2);font-size:var(--t-s)}
+.meter{height:6px;border-radius:3px;background:var(--paper-2);margin-top:10px;overflow:hidden}.meter i{display:block;height:100%;width:0;background:var(--ink-goal)}
+.empty{margin-top:28px;font:italic 400 1.125rem/1.5 var(--said);color:var(--ink-3)}
+</style></head><body>
+<div class="bar"><span class="mark"></span>Pitch Lens<a>Open workspace ↗</a></div>
+<main><section><p class="eyebrow">Call capture · Google Meet</p><h1>Ready when you are</h1>
+<ol class="steps"><li class="ok"><span class="dot">✓</span><div><h2>Connected to app.pitchlens.io</h2><p>Signed in. Change in Connection.</p></div></li>
+<li class="ok"><span class="dot">✓</span><div><h2>Transcription: ElevenLabs Scribe</h2><p>Meeting audio goes to ElevenLabs; redacted text comes back.</p></div></li>
+<li class="ok"><span class="dot">✓</span><div><h2>Coaching answered in 1.2 s</h2><p>Claude, on a fictional customer line:</p>
+<div class="sample"><p class="said">We keep double-booking meeting rooms. <mark data-k="question">Is there a trial we could run with one team first?</mark></p><p class="you"><span class="fact">Trials last 14 days.</span> Which team would you want to start with?</p></div></div></li>
+<li><span class="dot">4</span><div><h2>Everyone on the call agreed</h2><p>to ElevenLabs processing their audio.</p></div></li></ol>
+<div class="go"><button class="primary">Start capture</button><button>Settings</button></div></section>
+<section class="call"><p class="eyebrow">The call</p><div class="sources"><div class="src"><b>Meeting tab</b><span>Customer · waiting to start</span><div class="meter"><i></i></div></div><div class="src"><b>Your microphone</b><span>Off · your side won't be captured</span><div class="meter"><i></i></div></div></div>
+<p class="empty">What they say appears here, line by line. Confirm each line before it's coached.</p></section></main>
+</body></html>

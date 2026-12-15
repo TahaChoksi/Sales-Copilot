@@ -17,7 +17,7 @@ declare const chrome: {
     open(options: {tabId: number}): Promise<void>;
   };
   tabs: {
-    query(options: {url: string}): Promise<{id?: number; url?: string}[]>;
+    query(options: {url?: string; active?: boolean; currentWindow?: boolean}): Promise<{id?: number; url?: string}[]>;
     update(id: number, options: {active: boolean}): Promise<unknown>;
     create(options: {url: string}): Promise<unknown>;
     getCurrent(): Promise<{id?: number}>;

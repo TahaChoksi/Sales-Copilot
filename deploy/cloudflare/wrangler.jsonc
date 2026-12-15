@@ -21,8 +21,8 @@
   "exports": { "Backend": { "type": "durable-object", "storage": "sqlite" } },
   "vars": {
     // From Zero Trust > Settings > Custom pages (team domain) and your Access application's overview (AUD tag).
-    "TEAM_DOMAIN": "https://YOUR-TEAM.cloudflareaccess.com",
-    "POLICY_AUD": "replace-with-your-access-application-aud-tag",
+    "TEAM_DOMAIN": "https://icy-cake-45c9.cloudflareaccess.com",
+    "POLICY_AUD": "0084fe6460700a41ff699eff1e9c0d1f2f95fce746cfc021c48e6a0b6dd132b3",
     // The extension's fixed ID (from the "key" in extension/manifest.json).
     "SALES_COPILOT_EXTENSION_ORIGIN": "chrome-extension://mfcghmnghikncpigfmgnlficihainoli",
     // No GPU here: coach with Claude, or add "ollama" with SALES_COPILOT_OLLAMA_BASE_URL pointing at your own server.
