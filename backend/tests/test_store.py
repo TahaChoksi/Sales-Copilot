@@ -1,5 +1,7 @@
 """Session lifecycle and isolation checks using synthetic conversations."""
 
+from datetime import timedelta
+
 import pytest
 
 from app.schemas import CreateSession, TurnInput
@@ -107,3 +109,29 @@ def test_state_ignores_ambiguous_or_unattributed_confirmations():
         store.add_turn(session.session_id, TurnInput(speaker=speaker, text=text))
     state = store.read(session.session_id).state
     assert state.goal_turn_ids == state.answered_questions == state.resolved_concerns == []
+
+
+def test_delete_removes_the_session_from_memory():
+    store = SessionStore()
+    gone = store.create(CreateSession(product={"name": "Withdrawn"})).session_id
+    kept = store.create(CreateSession(product={"name": "Kept"})).session_id
+    store.add_turn(gone, TurnInput(speaker="customer", text="Please delete this call."))
+    store.delete(gone)
+    with pytest.raises(MissingSession):
+        store.read(gone)
+    with pytest.raises(MissingSession):
+        store.delete(gone)
+    assert store.read(kept).product.name == "Kept"
+
+
+def test_retention_removes_only_ended_sessions_past_the_period_from_memory():
+    store = SessionStore(retention=timedelta(days=7))
+    ended = store.create(CreateSession(product={"name": "Ended"})).session_id
+    active = store.create(CreateSession(product={"name": "Active"})).session_id
+    ended_at = store.end(ended).ended_at
+    assert store.purge_expired(ended_at + timedelta(days=7)) == []
+    assert store.purge_expired(ended_at + timedelta(days=7, seconds=1)) == [ended]
+    with pytest.raises(MissingSession):
+        store.read(ended)
+    assert store.read(active).status == "active"
+    assert SessionStore().purge_expired(ended_at + timedelta(days=365)) == []  # no retention keeps everything

@@ -13,10 +13,10 @@ The working list for the backend, the Chrome extension and the hosting. UI resty
 ## Backend
 
 ### Storage and data
-- [ ] Run the Postgres persistence tests against a real Postgres and fix what fails
-- [ ] Run those Postgres tests in CI with a Postgres service container
-- [ ] Let a rep delete a call (transcript, coaching, items) through the API, for consent withdrawals
-- [ ] Add a retention setting that removes ended calls older than N days
+- [x] Run the Postgres persistence tests against a real Postgres and fix what fails
+- [x] Run those Postgres tests in CI with a Postgres service container
+- [x] Let a rep delete a call (transcript, coaching, items) through the API, for consent withdrawals
+- [x] Add a retention setting that removes ended calls older than N days
 
 ### API robustness
 - [ ] Report storage and model configuration on a readiness endpoint, keeping /health cheap

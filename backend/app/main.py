@@ -14,7 +14,7 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, stat
 from pydantic import ValidationError
 
 from app.events import events_router
-from app.persistence import configured_database
+from app.persistence import configured_database, configured_retention
 from app.ollama import OllamaConfigurationError, OllamaEndpoint
 from app.crm import crm_router
 from app.knowledge import knowledge_router
@@ -38,7 +38,7 @@ def create_app(transcriber: Transcriber | None = None) -> FastAPI:
     )
     app.include_router(workspace_router)
     app.mount("/workspace/assets", assets, name="workspace-assets")
-    store = SessionStore(configured_database())
+    store = SessionStore(configured_database(), configured_retention())
     app.include_router(model_router(store))
     app.include_router(examples_router())
     app.include_router(check_router())
@@ -124,6 +124,14 @@ def create_app(transcriber: Transcriber | None = None) -> FastAPI:
     def get_session(session_id: str) -> SessionView:
         try:
             return store.read(session_id)
+        except MissingSession:
+            raise HTTPException(status_code=404, detail="Session not found") from None
+
+    @app.delete("/api/v1/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+    def delete_session(session_id: str) -> None:
+        """Remove the call's transcript, turns, coaching and timings for good, e.g. when consent is withdrawn."""
+        try:
+            store.delete(session_id)
         except MissingSession:
             raise HTTPException(status_code=404, detail="Session not found") from None
 
