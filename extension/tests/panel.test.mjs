@@ -260,3 +260,27 @@ for (const [audio, segmentId, expected] of [['scribe', null, /ElevenLabs/], ['lo
     assert.match(el('privacy').textContent, expected);
   });
 }
+
+for (const [name, response, allowed, expected] of [
+  ['an expired Access login', {ok: false, status: 401, json: async () => ({})}, true,
+    /^Your Cloudflare Access sign-in for copilot\.example\.com is missing or has expired\. Open https:\/\/copilot\.example\.com\/ in a Chrome tab, sign in, then reopen this panel\.$/],
+  ['a redirect to the Access login page', {type: 'opaqueredirect', ok: false, status: 0}, true, /Access sign-in .* has expired/],
+  ['a missing host permission', null, false, /^Chrome hasn't allowed this extension to reach copilot\.example\.com\. On the capture page, open Change address/],
+]) {
+  test(`a hosted panel says what to do about ${name}`, async () => {
+    const {el, document} = fakeDocument();
+    const calls = [];
+    const context = vm.createContext({
+      URLSearchParams, AbortSignal, URL, document, window: {setInterval() {}},
+      location: {search: '?session=demo&backend=' + encodeURIComponent('https://copilot.example.com')},
+      chrome: {permissions: {contains: async ({origins}) => allowed && origins.join() === 'https://copilot.example.com/*'}},
+      fetch: async (url, options) => { calls.push(options.redirect); return response; },
+    });
+    vm.runInContext(readFileSync(new URL('../build/panel.js', import.meta.url), 'utf8').replace(/^export \{\};?$/m, ''), context);
+    for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve));
+    assert.match(el('panel-error').textContent, expected);
+    assert.equal(el('panel-error').hidden, false);
+    // Access redirects are not followed, so they show; without the permission nothing is requested.
+    assert.deepEqual(calls, allowed ? ['manual', 'manual'] : []);
+  });
+}

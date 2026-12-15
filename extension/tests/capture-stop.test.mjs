@@ -406,29 +406,68 @@ for (const coachingReady of [true, false]) {
   });
 }
 
-test('a saved hosted backend is used for every request, with the Access login cookie', async () => {
+// The capture page on a saved hosted backend, with the given Chrome host permission and fetch.
+function hostedPage(fetch, allowed = true) {
   const {el: element, document} = fakeDocument();
   element('provider').value = 'scribe';
-  const calls = [];
   const context = vm.createContext({
     document, location: {origin: 'chrome-extension://demo'}, URL,
-    window: {addEventListener() {}}, URLSearchParams, AbortSignal,
-    chrome: {storage: {local: {get: async () => ({backendUrl: 'https://copilot.example.com'})}}},
-    fetch: async (url, options) => {
-      calls.push([url, options.credentials]);
-      return {ok: false, status: 403, json: async () => ({})};
-    },
+    window: {addEventListener() {}}, URLSearchParams, AbortSignal, fetch,
+    chrome: {storage: {local: {get: async () => ({backendUrl: 'https://copilot.example.com'})}},
+      permissions: {contains: async ({origins}) => allowed && origins.join() === 'https://copilot.example.com/*'}},
   });
   vm.runInContext(script, context);
+  return {element, context};
+}
+const SIGN_IN = /^Your Cloudflare Access sign-in for copilot\.example\.com is missing or has expired\. Select Sign in to Pitch Lens under Change address .*sign in, then try again\.$/;
+
+test('a saved hosted backend is used for every request, with the Access login cookie', async () => {
+  const calls = [];
+  const {element, context} = hostedPage(async (url, options) => {
+    calls.push([url, options.credentials, options.redirect]);
+    return {ok: false, status: 403, json: async () => ({})};
+  });
   await context.preCallCheck();
-  assert.deepEqual(calls[0], ['https://copilot.example.com/api/v2/capture/readiness?provider=scribe&extension_origin=chrome-extension%3A%2F%2Fdemo', 'include']);
+  assert.deepEqual(calls[0], ['https://copilot.example.com/api/v2/capture/readiness?provider=scribe&extension_origin=chrome-extension%3A%2F%2Fdemo',
+    'include', 'manual']);
   // A 403 from Cloudflare Access points the rep at signing in, not at starting a local backend.
   assert.equal(element('row-connection').className, 'is-fail');
-  assert.match(element('check-connection').textContent, /Can't reach https:\/\/copilot\.example\.com\. .*sign in/);
+  assert.match(element('check-connection').textContent, SIGN_IN);
   // Nothing past the connection was checked, so those rows make no claim either way.
   assert.equal(element('row-coaching').className, '');
   assert.equal(element('backend-signin').hidden, false);
   assert.equal(element('backend-signin').href, 'https://copilot.example.com/');
+});
+
+const html = {get: name => name.toLowerCase() === 'content-type' ? 'text/html; charset=utf-8' : null};
+for (const [name, response] of [
+  ['a redirect to the Access login page', {type: 'opaqueredirect', ok: false, status: 0}],
+  ['a 401', {ok: false, status: 401}],
+  ['the login page HTML instead of JSON', {ok: true, status: 200, headers: html}],
+  ['a followed redirect to another site', {ok: true, status: 200, redirected: true,
+    url: 'https://team.cloudflareaccess.com/cdn-cgi/access/login'}],
+]) {
+  test(`${name} from a hosted backend asks the rep to sign in to Access`, async () => {
+    const {element, context} = hostedPage(async () => ({json: async () => { throw SyntaxError('not JSON'); }, ...response}));
+    await context.preCallCheck();
+    assert.equal(element('row-connection').className, 'is-fail');
+    assert.match(element('check-connection').textContent, SIGN_IN);
+  });
+}
+
+test('a hosted backend whose host permission is missing says how to grant it, without a request', async () => {
+  const {element, context} = hostedPage(async () => { throw Error('no request may be made without the permission'); }, false);
+  await context.preCallCheck();
+  assert.equal(element('check-connection').textContent, "Chrome hasn't allowed this extension to reach copilot.example.com. "
+    + 'Open Change address, select Save address and choose Allow when Chrome asks.');
+  // Starting capture and ending the session say the same.
+  await assert.rejects(context.checkReadiness(), /Chrome hasn't allowed this extension to reach copilot\.example\.com/);
+});
+
+test('a hosted backend that is down still names signing in as a possible cause', async () => {
+  const {element, context} = hostedPage(async () => { throw TypeError('Failed to fetch'); });
+  await context.preCallCheck();
+  assert.match(element('check-connection').textContent, /^Can't reach https:\/\/copilot\.example\.com\. If it's running, .*sign in/);
 });
 
 test('one tap confirms a line on the capture page, which then shows its evidence and pins the reply', async () => {
