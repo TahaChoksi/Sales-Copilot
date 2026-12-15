@@ -190,7 +190,7 @@ class PostgresDatabase(_SqlDatabase):
 
     def _connection(self):
         if self._db is None or self._db.closed:
-            self._db = self._psycopg.connect(self._url)
+            self._db = self._psycopg.connect(self._url, connect_timeout=5)  # A dead host must not hang /ready or a request.
         return self._db
 
     def _run(self, work, commit=False):
