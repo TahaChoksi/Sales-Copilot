@@ -264,7 +264,7 @@ def crm_router(store: SessionStore) -> APIRouter:
     def push(session_id: str, background: BackgroundTasks, request: Push | None = None):
         record = record_for(session_id)
         if not (request and request.deliver):
-            return {"record": record, "delivery": {"status": "preview"}}
+            return {"record": record, "delivery": deliveries.get(session_id) or {"status": "preview"}}
         if record["call_status"] != "ended":
             raise HTTPException(409, "End the call before sending its CRM update, so the record is final.")
         url = webhook()
