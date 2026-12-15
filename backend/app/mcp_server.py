@@ -57,15 +57,20 @@ def build_server(client: httpx.Client) -> MCPServer:
             response = client.request(method, path, **kwargs)
         except httpx.HTTPError as exc:
             raise ToolError(f"Could not reach the Pitch Lens backend: {type(exc).__name__}.") from None
+        try:
+            body = response.json()
+        except ValueError:  # a proxy's HTML page, such as a Cloudflare Access login, is not an answer
+            body = None
         if response.is_error:
-            try:
-                detail = response.json().get("detail")
-            except ValueError:
-                detail = None
+            detail = body.get("detail") if isinstance(body, dict) else None
             if isinstance(detail, dict):
                 detail = detail.get("message")
+            elif isinstance(detail, list):  # FastAPI validation errors: one entry per invalid field
+                detail = "; ".join(str(d.get("msg", d)) if isinstance(d, dict) else str(d) for d in detail)
             raise ToolError(f"Pitch Lens answered {response.status_code}: {detail or response.reason_phrase}")
-        return response.json()
+        if not isinstance(body, dict):
+            raise ToolError("Pitch Lens did not answer with JSON. Check PITCH_LENS_URL and the Access service token.")
+        return body
 
     @server.tool(annotations=WRITE)
     def start_call(product_name: Annotated[str, Field(min_length=1, max_length=120)],
@@ -120,7 +125,8 @@ def build_server(client: httpx.Client) -> MCPServer:
                                              idempotent_hint=True, open_world_hint=True))
     def crm_update(session_id: str, send: bool = False) -> dict[str, Any]:
         """The CRM update for a call: outcome, objections, questions, next steps and tasks, each quoting
-        the customer. With send=true the update of an ended call goes to the configured CRM webhook."""
+        the customer. With send=true the update of an ended call is queued for the configured CRM webhook;
+        a call already sent is not sent twice. Call again without send to see whether delivery succeeded."""
         return call("POST", f"/api/v2/sessions/{session_id}/crm-update", json={"deliver": send})
 
     return server

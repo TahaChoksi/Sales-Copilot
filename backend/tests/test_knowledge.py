@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import logging
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -17,6 +19,11 @@ def test_documents_split_into_sentences_under_their_heading():
         ("faq.md#2", "Pricing", "Annual billing saves more!"),
         ("faq.md#3", "Trials", "Trials last 14 days."),
     ]
+
+
+def test_decimals_and_domains_do_not_split_a_sentence():
+    passages = split_document("p.md", "The Lite plan costs $7.50 per room. See roomwise.com for details... Ok then.")
+    assert [p.text for p in passages] == ["The Lite plan costs $7.50 per room.", "See roomwise.com for details..."]
 
 
 def test_light_stemming_matches_word_forms():
@@ -101,3 +108,55 @@ def test_claims_not_in_any_passage_are_still_replaced(call, monkeypatch):
     result = client.post(f"/api/v2/sessions/{session}/analysis", json={"turn_id": turn}).json()
     assert result["reply_check"]["status"] == "replaced"
     assert result["knowledge"]["citations"] == []
+
+
+def test_unusable_files_are_skipped_with_a_warning(tmp_path, monkeypatch, caplog):
+    folder, outside = tmp_path / "kb", tmp_path / "private"
+    folder.mkdir(), outside.mkdir()
+    (folder / "good.md").write_text("Onboarding takes one week.")
+    (folder / "latin1.md").write_bytes("Le support r\xe9pond en quatre heures.".encode("latin-1"))
+    (folder / "huge.md").write_text("Huge files are skipped entirely. " * 40)
+    (outside / "secret.md").write_text("The admin password is hunter2.")
+    (folder / "escape.md").symlink_to(outside / "secret.md")
+    (folder / "linked").symlink_to(outside, target_is_directory=True)
+    (folder / "dangling.md").symlink_to(tmp_path / "missing.md")
+    (folder / "inside.md").symlink_to(folder / "good.md")
+    monkeypatch.setattr(knowledge, "MAX_FILE_BYTES", 1000)
+    caplog.set_level(logging.WARNING, logger="app.knowledge")
+    base = KnowledgeBase.from_directory(folder)
+    assert set(base.sources) == {"good.md", "inside.md"}
+    assert base.search("password") == []
+    for name in ("latin1.md", "huge.md", "escape.md", "dangling.md"):
+        assert name in caplog.text
+
+
+def test_total_size_is_capped(tmp_path, monkeypatch):
+    for name in "abc":
+        (tmp_path / f"{name}.md").write_text(f"Document {name} explains room booking rules.")
+    monkeypatch.setattr(knowledge, "MAX_TOTAL_BYTES", 2 * len("Document a explains room booking rules."))
+    assert KnowledgeBase.from_directory(tmp_path).sources == ["a.md", "b.md"]
+
+
+def test_an_unreadable_file_is_skipped(tmp_path, monkeypatch):
+    (tmp_path / "ok.md").write_text("Onboarding takes one week.")
+    (tmp_path / "locked.md").write_text("Locked files are never read.")
+    real_open = Path.open
+
+    def locked_open(path, *args, **kwargs):  # chmod 0 cannot stop root, so the refusal is simulated
+        if path.name == "locked.md":
+            raise PermissionError(path)
+        return real_open(path, *args, **kwargs)
+    monkeypatch.setattr(Path, "open", locked_open)
+    assert KnowledgeBase.from_directory(tmp_path).sources == ["ok.md"]
+
+
+def test_missing_or_empty_folder_means_no_knowledge(tmp_path, monkeypatch, caplog):
+    caplog.set_level(logging.WARNING, logger="app.knowledge")
+    monkeypatch.setenv("SALES_COPILOT_KNOWLEDGE_DIR", str(tmp_path / "missing"))
+    assert knowledge.configured() is None and "not a folder" in caplog.text
+    assert knowledge.retrieve([], "t1", []) == []
+    monkeypatch.setenv("SALES_COPILOT_KNOWLEDGE_DIR", str(tmp_path))
+    empty = knowledge.configured()
+    assert empty.passages == [] and empty.search("anything") == []
+    client = TestClient(create_app())
+    assert client.get("/api/v2/knowledge/status").json() == {"enabled": True, "documents": [], "passages": 0}

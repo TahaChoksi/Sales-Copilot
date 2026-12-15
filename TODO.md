@@ -27,9 +27,9 @@ The working list for the backend, the Chrome extension and the hosting. UI resty
 
 ### Integrations
 - [ ] Install the MCP extra in CI so the MCP tests run there instead of skipping
-- [ ] Add an end-to-end MCP test over stdio with a real MCP client
-- [ ] Retry the CRM webhook on transient failures, without blocking the request, and avoid duplicate posts for one call
-- [ ] Guard knowledge retrieval against oversized or unreadable files
+- [x] Add an end-to-end MCP test over stdio with a real MCP client
+- [x] Retry the CRM webhook on transient failures, without blocking the request, and avoid duplicate posts for one call
+- [x] Guard knowledge retrieval against oversized or unreadable files
 
 ## Chrome extension
 
