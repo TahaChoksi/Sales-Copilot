@@ -45,6 +45,9 @@ How it works ([`app/knowledge.py`](app/knowledge.py)):
 - The coaching result gains `knowledge.passages` (what was retrieved, with scores) and `knowledge.citations`
   (where in the reply each passage is quoted, with its file and section).
 - Files are re-read when one changes, so editing the docs needs no restart.
+- Files that cannot be used are skipped with a logged warning, never a crash: files over 1 MB (or past 20 MB
+  for the folder), files that are not valid UTF-8 or cannot be read, and symlinks that resolve outside the
+  folder. A missing folder logs a warning and coaching runs without retrieved knowledge.
 
 BM25 was chosen over embeddings for the first version: it needs no model or network, takes well under a
 millisecond for a few thousand passages, and is deterministic, so retrieval is tested exactly. An embedding or
@@ -77,10 +80,21 @@ hybrid ranker can replace `KnowledgeBase.search` behind the same interface.
 - **Objections** are marked resolved when the customer says so, using the existing conversation state.
 - **Next steps** come from the model's `next_step` findings, kept only if their quote is still in a reviewed turn.
 
-To push records to a CRM, set `SALES_COPILOT_CRM_WEBHOOK` to an https URL (and optionally
-`SALES_COPILOT_CRM_WEBHOOK_TOKEN`, sent as a bearer token), then `POST` with `{"deliver": true}`. Only ended
-calls can be sent, so a record is final. Each request carries an `Idempotency-Key` derived from the record, so a
-retry cannot create a second CRM activity.
+To push records to a CRM, set `SALES_COPILOT_CRM_WEBHOOK` to an https URL (plain http only to localhost) and
+optionally `SALES_COPILOT_CRM_WEBHOOK_TOKEN`, sent as a bearer token, then `POST` with `{"deliver": true}`. Only
+ended calls can be sent, so a record is final.
+
+- The POST answers at once with `"status": "queued"` and the webhook is called after the response, so a slow
+  CRM never holds up the request. `GET` the same path (or `POST` without `deliver`) to see the outcome:
+  `sent` or `failed`, with the HTTP status and the number of attempts.
+- Connection errors, timeouts, 5xx and 429 are retried twice, after 1 s and 4 s (a `Retry-After` of up to
+  10 s is honoured). Other 4xx answers and redirects are final; redirects are not followed, so the token
+  never goes to another host.
+- Every post about one call carries the same `Idempotency-Key`, so a receiver can drop duplicates. A call
+  that is queued or sent is not posted again; pass `{"deliver": true, "resend": true}` to post it once more
+  (with the same key). A failed delivery can simply be pushed again.
+- Delivery state is kept in memory, so after a restart a call can be posted once more; the stable key lets
+  the receiver drop it. Logs name the webhook's host only, never its path or the token.
 
 ## 3. MCP server
 
@@ -153,5 +167,7 @@ python -m pip install -e ".[dev,mcp]"
 python -m pytest backend/tests/test_knowledge.py backend/tests/test_crm.py backend/tests/test_mcp_server.py
 ```
 
-The MCP tests drive the real FastAPI app in-process, from `start_call` through coaching to the CRM record. The
-CRM tests deliver to a local webhook and check the bearer token and idempotency key.
+The MCP tests drive the real FastAPI app in-process, from `start_call` through coaching to the CRM record, and
+one test runs it as a client would: a backend process with a temporary SQLite store, and
+`python -m app.mcp_server` launched over stdio by the `mcp` client library. The CRM tests deliver to a local
+webhook and check the bearer token, the idempotency key, retries and that a call is posted once.
