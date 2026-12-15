@@ -444,8 +444,12 @@ const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 15000];
 // failed, restarted or asked to try again later (1011, 1012, 1013). Any other close, such as a policy close (1008)
 // for a broken rule or an ended session, or a frame too big (1009), stops capture with its reason.
 const RETRY_CLOSES = new Set([1001, 1005, 1006, 1011, 1012, 1013, 1014]);
-// After these errors the server closes with 1011, and that close is retried instead of ending capture.
-const RETRY_ERRORS = new Set(["scribe_unavailable"]);
+// After these errors the server keeps the session and closes with 1011 or 1013 ("reconnect with a new source_id"),
+// so the close that follows is retried instead of ending capture.
+const RETRY_ERRORS = new Set([
+  "scribe_unavailable", "scribe_disconnected", "scribe_timeout", "scribe_rate_limited",
+  "scribe_session_time_limit_exceeded",
+]);
 
 function closeMessage(code: number, reason: string): string {
   if (code === 1008 && /session/i.test(reason)) return "This session ended on the server, so capture stopped. Review the call below.";
@@ -556,6 +560,10 @@ function listen(source: Source): Promise<void> {
           scribe_rate_limited: "ElevenLabs is rate limiting capture. Wait before restarting.",
           scribe_unaccepted_terms: "Review Scribe terms in the ElevenLabs dashboard.",
           scribe_session_time_limit_exceeded: "Scribe reached its session limit. Resume with a new stream.",
+          scribe_key_missing: "Set ELEVENLABS_API_KEY on the backend and restart it, then start capture again.",
+          scribe_unexpected_response: "Scribe sent a reply Pitch Lens couldn't use. Start capture again; if it repeats, switch to local transcription.",
+          audio_frame_too_large: "Pitch Lens refused an audio frame that was too large. Start capture again.",
+          audio_rate_exceeded: "Pitch Lens refused audio arriving too fast. Start capture again.",
         };
         const error = new Error(recovery[message.code] || `Audio service: ${String(message.code)}. Review capture and retry.`);
         reject(error);

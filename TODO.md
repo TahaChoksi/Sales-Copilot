@@ -26,7 +26,7 @@ The working list for the backend, the Chrome extension and the hosting. UI resty
 - [x] Audit Python and npm dependencies for known vulnerabilities (none found, 2026-12-15)
 
 ### Integrations
-- [ ] Install the MCP extra in CI so the MCP tests run there instead of skipping
+- [x] Install the MCP extra in CI so the MCP tests run there instead of skipping
 - [x] Add an end-to-end MCP test over stdio with a real MCP client
 - [x] Retry the CRM webhook on transient failures, without blocking the request, and avoid duplicate posts for one call
 - [x] Guard knowledge retrieval against oversized or unreadable files
@@ -37,6 +37,12 @@ The working list for the backend, the Chrome extension and the hosting. UI resty
 - [x] Surface clear errors when a hosted backend's host permission or Access login is missing
 - [x] Keep the type check strict and clean, and run it in CI
 - [x] Add tests for reconnect, stop-during-reconnect and the background worker
+
+## Follow-ups found overnight
+
+- [ ] Cap total reconnects per call in the extension (the try count resets after each success, so a flapping link retries forever)
+- [ ] Keep CRM delivery state in the session store, so a restart can't post a call twice (the idempotency key covers receivers that dedupe)
+- [ ] Give the Postgres connection a connect timeout so /ready can't hang on an unreachable database
 
 ## Needs Taha
 
