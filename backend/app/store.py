@@ -4,11 +4,15 @@ Without SALES_COPILOT_SESSIONS_DB, sessions disappear when the server restarts. 
 saved before the call that made it returns, and sessions are reloaded on first use after a restart.
 Run one server process per database: each process keeps its own in-memory copy. There is no user
 authentication.
+
+With a retention period, ended sessions older than it are removed when the store starts and, at most
+hourly, when a session is created, so no scheduler is needed.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -20,13 +24,16 @@ from app.audio import FRAME_MS
 from app.state import conversation_state
 from app.coaching import recommend
 from app.detection import detect
-from app.persistence import Item, SessionDatabase
+from app.persistence import Item, SessionDatabase, stamp
 from app.speech import word_gaps
 from app.speech_schemas import AudioPause, TranscriptHistory, TranscriptRecord, TranscriptReview, TranscriptSegment
 from app.schemas import (
     AnalysisResult, BuyingSignal, CreateSession, ProcessedTurn,
     ProductContext, SessionView, Speaker, TurnInput,
 )
+
+log = logging.getLogger(__name__)
+PURGE_INTERVAL = timedelta(hours=1)
 
 
 class MissingSession(Exception):
@@ -154,13 +161,44 @@ def _at(value: str | None) -> datetime | None:
 
 
 class SessionStore:
-    def __init__(self, database: SessionDatabase | None = None) -> None:
+    def __init__(self, database: SessionDatabase | None = None, retention: timedelta | None = None) -> None:
         self._sessions: dict[str, _Session] = {}
         self._lock = RLock()
         self._db = database
         # Changes made by the current outermost call, saved together when it finishes.
         self._changed: dict[str, set[tuple[str, object]]] = {}
         self._depth = 0
+        self._retention = retention
+        self._purged_at: datetime | None = None
+        if retention is not None:
+            self.purge_expired()
+
+    def delete(self, session_id: str) -> None:
+        """Remove a session and everything stored for it, from memory and the database."""
+        with self._lock:
+            found = self._sessions.pop(session_id, None) is not None
+            self._changed.pop(session_id, None)
+            if self._db is not None:
+                found = self._db.delete(session_id) or found
+            if not found:
+                raise MissingSession(session_id)
+
+    def purge_expired(self, now: datetime | None = None) -> list[str]:
+        """Remove sessions that ended longer ago than the retention period; returns their IDs."""
+        if self._retention is None:
+            return []
+        now = now or datetime.now(timezone.utc)
+        cutoff = now - self._retention
+        with self._lock:
+            self._purged_at = now
+            expired = {session_id for session_id, session in self._sessions.items()
+                       if session.ended_at is not None and session.ended_at < cutoff}
+            if self._db is not None:
+                expired.update(self._db.delete_ended_before(cutoff))
+            for session_id in expired:
+                self._sessions.pop(session_id, None)
+                self._changed.pop(session_id, None)
+            return sorted(expired)
 
     @contextmanager
     def _changing(self):
@@ -184,7 +222,8 @@ class SessionStore:
             return
         sessions = {session_id: self._sessions[session_id] for session_id in changed}
         try:
-            self._db.write({session_id: session.meta_json() for session_id, session in sessions.items()},
+            self._db.write({session_id: (session.meta_json(), session.ended_at and stamp(session.ended_at))
+                            for session_id, session in sessions.items()},
                            [sessions[session_id].item(kind, key)
                             for session_id, items in changed.items() for kind, key in items])
         except BaseException:
@@ -194,6 +233,12 @@ class SessionStore:
             raise
 
     def create(self, request: CreateSession) -> SessionView:
+        if self._purged_at is not None and datetime.now(timezone.utc) - self._purged_at >= PURGE_INTERVAL:
+            try:
+                self.purge_expired()
+            except Exception:
+                # Housekeeping must not stop a rep starting a call; the next hourly attempt retries it.
+                log.exception("Could not remove expired sessions")
         session = _Session(
             session_id=str(uuid4()),
             product=request.product.model_copy(deep=True),

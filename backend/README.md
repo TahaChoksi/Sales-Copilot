@@ -84,6 +84,13 @@ happens; sessions are read back on first use after a restart or redeploy.
 The database holds call transcripts, reviewed turns, product facts and coaching:
 keep the file or database private. The tables are created on first start.
 
+`DELETE /api/v1/sessions/{session_id}` removes a call and everything stored for it
+(transcript, turns, coaching, timings) from memory and the database, for example
+when a participant withdraws consent. Set `SALES_COPILOT_RETENTION_DAYS` to a whole
+number of days to remove ended calls that ended longer ago than that; unset keeps
+them forever. Expired calls are removed at startup and at most hourly when a new
+session is created. Calls that were never ended are kept.
+
 ## Agreed MVP decisions
 
 - Python, FastAPI and Pydantic; endpoints delegate analysis and storage to modules.
