@@ -11,6 +11,7 @@ Origin configuration, controls, privacy boundaries and verification limitations.
 
 ```bash
 npm ci --prefix extension
+npm run typecheck --prefix extension
 npm run build --prefix extension
 npm test --prefix extension
 ```
@@ -31,3 +32,12 @@ by the local backend, including silence. Scribe can display draft captions, and
 both providers add finalized turns to the call transcript for review. Use
 **Stop capture** to finish buffered speech before closing the tab. The
 transcript is held in the backend session's memory until the server restarts.
+
+If the audio connection drops mid-call, the capture page reconnects to the same
+session on its own, waiting 1, 2, 4, 8 then 15 seconds between tries, and says
+how much audio was missed; audio is not queued while disconnected. It stops
+capture instead, with the reason, when the server ended the session or refused
+the stream (close code 1008 or 1009), after five failed tries, or once you stop
+capture. With a hosted backend, a missing Chrome permission for its host or a
+missing or expired Cloudflare Access login is reported as such, with the step
+to fix it.
