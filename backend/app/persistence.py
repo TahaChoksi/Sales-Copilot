@@ -36,6 +36,9 @@ class SessionDatabase(Protocol):
     def write(self, sessions: dict[str, str], items: Iterable[Item]) -> None:
         """Upsert session metadata and items in one transaction."""
 
+    def ping(self) -> None:
+        """Raise unless the database is reachable."""
+
 
 class _SqlDatabase:
     marker = "?"
@@ -72,6 +75,14 @@ class _SqlDatabase:
                         "INSERT INTO call_session_items (session_id, kind, item_key, seq, data) VALUES (?, ?, ?, ?, ?) "
                         "ON CONFLICT (session_id, kind, item_key) DO UPDATE SET data = excluded.data"), item)
         self._run(upsert, commit=True)
+
+    def ping(self) -> None:
+        """Raise unless the database answers a trivial query (for readiness checks)."""
+        def query(db):
+            with closing(db.cursor()) as cursor:
+                cursor.execute("SELECT 1")
+                cursor.fetchone()
+        self._run(query)
 
     def _run(self, work, commit=False):
         db = self._connection()
