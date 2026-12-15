@@ -269,8 +269,8 @@ mark .cite{margin-left:.3em;vertical-align:.2em}
 #panel-status.is-waiting{color:var(--ink-concern)}
 #panel-status.is-waiting::before{content:"";display:inline-block;width:6px;height:6px;margin-right:7px;border-radius:50%;background:currentColor;vertical-align:.12em}
 /* While the session is live the panel says, in one line, that everyone agreed and where the audio goes. */
-.privacy{display:flex;align-items:baseline;gap:8px;margin:0;padding:8px var(--px);border-bottom:1px solid var(--line);font-size:.75rem;line-height:1.45;color:var(--ink-2);text-wrap:pretty}
-.privacy::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--live);transform:translateY(-.05em)}
+.privacy{display:block;margin:0;padding:8px var(--px);border-bottom:1px solid var(--line);font-size:.75rem;line-height:1.45;color:var(--ink-2);text-wrap:pretty}
+.privacy::before{content:"";display:inline-block;width:6px;height:6px;margin-right:8px;border-radius:50%;background:var(--live);vertical-align:.1em}
 .privacy b{font-weight:600;color:var(--ink)}
 .panel-error{margin:12px var(--px) 0;padding:10px 12px;border-radius:var(--r-s);background:var(--danger-bg);color:var(--danger);font-size:var(--t-s);line-height:1.45}
 .panel-main{flex:1;display:flex;flex-direction:column;padding-bottom:12px}
