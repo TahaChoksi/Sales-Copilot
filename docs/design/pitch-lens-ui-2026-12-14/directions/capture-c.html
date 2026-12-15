@@ -1,0 +1,13 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+body{min-height:100vh;display:grid;place-items:center}
+.booth{width:720px;text-align:center}
+.state{font:400 4.5rem/1 var(--said);letter-spacing:-.03em}.state small{display:block;font:500 var(--t-s)/1 var(--mono);letter-spacing:.1em;color:var(--ink-2);margin-bottom:18px;text-transform:uppercase}
+.meters{display:grid;gap:18px;margin:44px 0 36px;text-align:left}.meters div{display:grid;grid-template-columns:150px 1fr 70px;align-items:center;gap:16px;font-weight:600}
+.meters i{height:14px;border-radius:7px;background:linear-gradient(90deg,var(--ink-goal) 62%,var(--paper-2) 62%)}.meters div:last-child i{background:linear-gradient(90deg,var(--ink-goal) 18%,var(--paper-2) 18%)}
+.meters span{font:500 var(--t-s) var(--mono);color:var(--ink-2)}
+button.primary{height:52px;padding:0 30px;font-size:var(--t-l);background:#b83b30}
+.foot{margin-top:24px;color:var(--ink-2);font-size:var(--t-s)}
+</style></head><body><div class="booth"><div class="state"><small>● Capturing · Roomwise</small>12:04</div>
+<div class="meters"><div>Meeting tab<i></i><span>2 waiting</span></div><div>Your microphone<i></i><span>live</span></div></div>
+<button class="primary">Stop capture</button><p class="foot">Keep this tab open. Confirm lines in the Meet panel as they arrive.</p></div></body></html>

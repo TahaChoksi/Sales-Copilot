@@ -1,28 +1,60 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Pitch Lens · Meet panel</title><link rel="stylesheet" href="capture.css"></head>
-<body><main class="panel">
-<header class="page-header"><div><span class="brand">Pitch Lens</span><h1>Meet coaching</h1></div></header>
-<p id="panel-status" role="status">Loading session…</p>
-<section class="card" id="review" hidden>
-  <h2>Review next turn</h2>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark">
+<title>Pitch Lens · Meet coaching</title><link rel="icon" href="icons/32.png"><link rel="stylesheet" href="capture.css"></head>
+<body class="panel-page">
+<header class="panel-top"><span class="brand"><span class="mark" aria-hidden="true"></span>Pitch Lens</span><h1 class="visually-hidden">Meet coaching</h1>
+  <p id="panel-status" role="status">Loading…</p></header>
+<p id="panel-error" class="panel-error" role="alert" hidden></p>
+<main class="panel-main">
+  <section id="latest" aria-label="Coaching" hidden>
+    <article id="prompter" class="prompter">
+      <p class="eyebrow"><span id="say-label">Say next</span><span id="based"></span></p>
+      <p id="stale" class="stale" role="status" hidden></p>
+      <p id="reply" aria-live="polite"></p>
+      <p id="fact-note" class="fact-note" hidden>Approved fact</p>
+      <p id="reply-note" hidden></p>
+      <div class="prompter-actions"><button type="button" id="copy" hidden>Copy</button><button type="button" id="analyze" class="ghost">Get coaching</button></div>
+    </article>
+    <div id="said" class="said-block">
+      <div class="said-head"><p class="eyebrow"><span id="coaching-for">Latest customer turn</span><span id="said-time"></span></p>
+        <button type="button" id="to-latest" class="quiet" hidden>Back to latest</button></div>
+      <blockquote id="customer"></blockquote>
+      <ol id="quotes" aria-label="What the coach noticed"></ol>
+    </div>
+  </section>
+  <div id="ghost" class="ghost" aria-hidden="true">
+    <p class="ghost-label">Example</p>
+    <div class="prompter"><p class="eyebrow"><span>Say next</span></p>
+      <p class="ghost-reply"><span class="part">Which team would start the trial?<span class="part-cites"><span class="cite" data-kind="goal">1</span></span></span></p></div>
+    <p class="ghost-said">“We want people to stop <mark data-kind="goal">arguing about rooms by January<span class="cite" data-kind="goal">1</span></mark>.”</p>
+  </div>
+  <section id="recap" class="recap" aria-labelledby="recap-title" hidden>
+    <h2 id="recap-title">What they told you</h2>
+    <div id="recap-groups"></div>
+  </section>
+  <section class="history" aria-labelledby="history-title">
+    <h2 id="history-title" class="eyebrow">Call so far</h2>
+    <p id="panel-empty">Lines from the call show up here once they're final.</p>
+    <p id="start-actions" hidden><button type="button" id="open-capture" class="primary">Open capture page</button></p>
+    <ol id="panel-transcript" aria-label="Final transcript turns"></ol>
+  </section>
+  <p class="panel-foot"><a id="full" class="out" target="_blank" rel="noopener">Open session workspace</a></p>
+</main>
+<section id="review" class="dock" aria-labelledby="review-title" hidden>
   <form id="review-form">
-    <label>Transcript<textarea id="edit" required maxlength="2000" rows="4"></textarea></label>
-    <label>Speaker<select id="speaker" required><option value="">Choose speaker</option><option value="customer">Customer</option><option value="salesperson">Salesperson</option></select></label>
-    <button>Confirm turn</button>
+    <div class="dock-head"><h2 id="review-title">Who said this?</h2><span id="review-time" class="dock-time"></span><span id="review-count" class="dock-time"></span></div>
+    <p id="edit-view" class="dock-words"></p>
+    <label class="visually-hidden" for="edit">What was said</label>
+    <textarea id="edit" required maxlength="2000" rows="2" hidden></textarea>
+    <input type="hidden" id="speaker">
+    <div class="dock-row">
+      <button type="button" id="as-customer" class="chip"><kbd aria-hidden="true">1</kbd>Customer</button>
+      <button type="button" id="as-me" class="chip"><kbd aria-hidden="true">2</kbd>Me</button>
+      <button type="button" id="edit-toggle" class="quiet">Edit words</button>
+    </div>
   </form>
 </section>
-<section class="card" id="latest" hidden>
-  <h2>Coaching</h2><p id="coaching-for" class="muted"></p><blockquote id="customer"></blockquote>
-  <button id="analyze" class="secondary">Get coaching</button>
-  <p id="reply" aria-live="polite"></p><p id="reply-note" class="muted"></p><ul id="quotes"></ul>
-  <button id="to-latest" class="secondary" hidden>Back to latest turn</button>
-</section>
-<section class="card"><h2>Call transcript</h2>
-  <p id="panel-empty" class="muted">Final turns will appear here.</p>
-  <ol id="panel-transcript" class="turns" aria-label="Final transcript turns"></ol>
-</section>
-<a id="full" target="_blank" rel="noopener">Open session workspace</a>
-</main><script type="module" src="build/panel.js"></script></body>
+<script type="module" src="build/panel.js"></script>
+</body>
 </html>

@@ -1,5 +1,5 @@
 // The backend runs on this computer by default. A hosted backend (behind Cloudflare Access) is set under
-// Connection details; Chrome grants access to that one host when the rep saves it.
+// Change address; Chrome grants access to that one host when the rep saves it.
 const LOCAL_API = "http://127.0.0.1:8000";
 let API = LOCAL_API;
 let WS = "ws://127.0.0.1:8000";
@@ -34,21 +34,74 @@ async function call(path: string, init: RequestInit = {}): Promise<Response> {
   return fetch(API + path, {credentials: "include", ...init});
 }
 const unreachable = () => API === LOCAL_API
-  ? "Start the local backend on port 8000, then try again. See Connection details for your extension origin."
-  : `Can't reach ${API}. Check the backend address in Connection details, and sign in to it in a Chrome tab.`;
+  ? "Can't reach Pitch Lens on this computer. Start it on port 8000, or set your hosted address under Change address."
+  : `Can't reach ${API}. Open it in a Chrome tab to sign in, then check again.`;
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const form = $<HTMLFormElement>("capture-form");
 const statusElement = $("status");
 const startButton = $<HTMLButtonElement>("start");
 const stopButton = $<HTMLButtonElement>("stop");
 const endButton = $<HTMLButtonElement>("end-session");
-$("origin").textContent = `Backend capture origin setting: ${location.origin}`;
+$("origin").textContent = `For Pitch Lens on this computer, set SALES_COPILOT_EXTENSION_ORIGIN to ${location.origin}`;
+
+// The page's title says where the call is; while capturing, a clock runs beside "The call".
+type Phase = "idle" | "starting" | "capturing" | "stopping" | "review" | "ended";
+const clock = (ms: number) => { const s = Math.floor(ms / 1000); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+const TITLES: Record<Phase, string> = {idle: "Set up this call", starting: "Starting capture…", capturing: "Capturing",
+  stopping: "Finishing the last words…", review: "Review, then end the session", ended: "Session ended"};
+let clockTimer: ReturnType<typeof setTimeout> | undefined;
+// Once a call starts the setup folds to one line, so the call gets the page.
+function summarizeSetup(): void {
+  const facts = ($<HTMLTextAreaElement>("facts").value ?? "").split("\n").filter(fact => fact.trim()).length;
+  $("summary-text").textContent = [($<HTMLInputElement>("product").value ?? "").trim() || "No product",
+    facts === 1 ? "1 fact" : facts + " facts", providerName().split(",")[0],
+    $<HTMLInputElement>("microphone").checked ? "With your microphone" : "Meeting tab only"].join(" · ");
+}
+$("show-setup").addEventListener("click", () => {
+  const open = document.body.classList.toggle("setup-open");
+  $("show-setup").textContent = open ? "Hide setup" : "Show setup";
+  $("show-setup").setAttribute("aria-expanded", String(open));
+});
+function setPhase(phase: Phase): void {
+  if (document.body) document.body.dataset.phase = phase;
+  $("phase-title").textContent = TITLES[phase];
+  if (phase !== "idle") summarizeSetup();
+  updateLiveCard();
+  $("live").hidden = phase !== "capturing";
+  // In a narrow tab the call moves above the setup when it starts (capture.css); bring it into view.
+  if (phase === "starting" && window.matchMedia?.("(max-width: 959px)").matches) {
+    window.scrollTo({top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
+  }
+  clearTimeout(clockTimer);
+  if (phase !== "capturing") return;
+  const started = Date.now();
+  const tick = () => {
+    const seconds = Math.floor((Date.now() - started) / 1000);
+    $("clock").textContent = clock(seconds * 1000);
+    clockTimer = setTimeout(tick, 1000 - (Date.now() - started) % 1000);
+  };
+  tick();
+}
+// Loudness of each 100 ms frame on a 60 dB scale, so speech fills most of the meter and silence none of it.
+function showLevel(label: AudioLabel, frame?: ArrayBuffer): void {
+  let level = 0;
+  if (frame) {
+    const samples = new Int16Array(frame);
+    let sum = 0;
+    for (const sample of samples) sum += sample * sample;
+    const rms = Math.sqrt(sum / Math.max(samples.length, 1)) / 32768;
+    level = Math.max(0, Math.min(1, (20 * Math.log10(rms || 1e-6) + 60) / 54));
+  }
+  $(label === "Microphone" ? "meter-mic" : "meter-tab").style?.setProperty("--level", level.toFixed(2));
+}
+const SPEAKER: Record<string, string> = {customer: "Customer", salesperson: "You"};
 
 type Speaker = "customer" | "salesperson" | null;
 type WordGap = {start_ms: number; end_ms: number; duration_ms: number};
 type RecordEvent = {
   reviewed_text: string | null;
-  segment: {source_id: string; segment_id: string; text: string; review_required: boolean; speaker: Speaker};
+  segment: {source_id: string; segment_id: string; text: string; review_required: boolean; speaker: Speaker;
+    start_ms?: number};
   gaps: WordGap[];
   turn: {turn_id: string; text: string; speaker: Speaker;
     analysis: {recommendation: {suggested_response: string; supporting_facts: string[]} | null}} | null;
@@ -92,7 +145,8 @@ async function restoreSession(): Promise<void> {
   if (typeof id !== "string") return;
   await backendReady;
   const path = "/api/v1/sessions/" + encodeURIComponent(id);
-  const response = await call(path, {signal: AbortSignal.timeout(5000)});
+  // The v2 view of the session also carries the coaching already given, so restored lines come back marked.
+  const response = await call("/api/v2/sessions/" + encodeURIComponent(id), {signal: AbortSignal.timeout(5000)});
   if (response.status === 404) { await chrome.storage.session.remove(key); return; }
   if (!response.ok) throw Error("Cannot restore the previous session.");
   const session = await response.json();
@@ -103,11 +157,21 @@ async function restoreSession(): Promise<void> {
   $<HTMLInputElement>("product").value = session.product.name;
   $<HTMLTextAreaElement>("facts").value = session.product.facts.join("\n");
   $<HTMLInputElement>("product").disabled = $<HTMLTextAreaElement>("facts").disabled = true;
+  let waiting = 0;
+  const coached = (session.coaching_by_turn ?? {}) as Record<string, {advice: Advice}>;
   for (const record of (await history.json()).segments) {
-    if (record.segment.is_final) showTranscript(record, "Saved turn");
+    if (!record.segment.is_final) continue;
+    const {item, words} = showTranscript(record, "Restored");
+    if (!record.turn) waiting += 1;
+    // Lines coached before this page was reopened come back with their evidence, and the newest reply is pinned.
+    else if (coached[record.turn.turn_id]) {
+      showCoaching(item, words, record.turn, coached[record.turn.turn_id].advice, coachedCount++, record.segment.start_ms ?? 0);
+    }
   }
   endButton.disabled = false;
-  statusElement.textContent = "Previous session restored. Review pending turns or start capture again.";
+  setPhase("review");
+  statusElement.textContent = "Capture stopped · " + (waiting === 0 ? "every line confirmed. End the session when you're done."
+    : waiting === 1 ? "1 line to confirm, then end the session." : waiting + " lines to confirm, then end the session.");
 }
 
 async function checkReadiness(): Promise<void> {
@@ -138,72 +202,184 @@ async function post(path: string, data: unknown = {}, timeoutMs = 10000): Promis
   return await response.json() as Record<string, unknown>;
 }
 
-function showTranscript(data: RecordEvent, label: string): void {
+function showTranscript(data: RecordEvent, label: string): {item: HTMLElement; words: HTMLElement} {
   const item = document.createElement("li");
-  const heading = document.createElement("strong");
+  const heading = document.createElement("p");
   const transcript = document.createElement("p");
+  heading.className = "who";
+  transcript.className = "words";
   const isScribe = data.segment.segment_id.startsWith("scribe-");
+  const ruleAdvice = document.createElement("p");
+  ruleAdvice.className = "suggestion";
+  let adviceShown = false;
+  // The same line grammar as the Meet panel: who, when, and a tag only when the line is an exception.
   function display({turn, reviewed_text}: RecordEvent) {
-    let status = "Needs review";
-    if (turn) status = reviewed_text != null ? "Confirmed" : "Processed automatically";
-    heading.textContent = [label, (turn?.speaker ?? data.segment.speaker) || "Unknown speaker",
-      status].join(" · ");
+    const speaker = turn?.speaker ?? data.segment.speaker;
+    item.className = speaker === "customer" ? "them" : speaker === "salesperson" ? "you" : "unknown";
+    const who = (speaker && SPEAKER[speaker]) || (label === "Restored" ? "Unknown speaker" : label);
+    const start = data.segment.start_ms;
+    const parts: (Node | string)[] = [who];
+    if (typeof start === "number") parts.push(" · " + clock(start));
+    if (!turn || reviewed_text == null) {
+      const tag = document.createElement("span");
+      tag.className = turn ? "tag" : "tag is-waiting";
+      tag.textContent = turn ? "Auto" : "To confirm";
+      parts.push(" · ", tag);
+    }
+    heading.replaceChildren(...parts);
     transcript.textContent = turn?.text ?? data.segment.text;
+    // Local Whisper lines can carry rule-based coaching from the backend.
     const advice = isScribe ? null : turn?.analysis?.recommendation;
-    if (advice) transcript.textContent += "\n\nSuggestion: " + advice.suggested_response
-      + advice.supporting_facts.map(fact => "\nSupplied fact: " + fact).join("");
+    if (advice) {
+      ruleAdvice.textContent = "You could say: " + advice.suggested_response
+        + advice.supporting_facts.map(fact => "\nFrom your facts: " + fact).join("");
+      if (!adviceShown) { adviceShown = true; item.append(ruleAdvice); }
+    }
   }
-  display(data);
   item.append(heading, transcript);
+  display(data);
   if (!data.turn && sessionId) {
     const reviewSessionId = sessionId;
-    const editor = document.createElement("details");
-    const summary = document.createElement("summary");
-    summary.textContent = "Review turn";
+    waiting.set(data.segment.source_id + "/" + data.segment.segment_id, data.segment.start_ms ?? 0);
+    updateLiveCard();
+    // The panel's question, inline: who said this? One tap answers it; the words are edited only if they're wrong.
+    const review = document.createElement("div");
+    review.className = "review-turn";
+    const ask = document.createElement("p");
+    ask.className = "ask";
+    ask.textContent = "Who said this?";
     const labelElement = document.createElement("label");
-    labelElement.textContent = "Check or correct this transcript before analysis";
+    labelElement.className = "edit-words";
+    labelElement.hidden = true;
+    const labelText = document.createElement("span");
+    labelText.className = "visually-hidden";
+    labelText.textContent = "What was said";
     const input = document.createElement("textarea");
-    input.value = data.segment.text; input.maxLength = 2000;
-    labelElement.append(input);
-    const speakerLabel = document.createElement("label");
-    speakerLabel.textContent = "Confirmed speaker";
-    const speakerSelect = document.createElement("select");
-    for (const [value, name] of [["", "Choose speaker"], ["customer", "Customer"], ["salesperson", "Salesperson"]]) {
-      const option = document.createElement("option"); option.value = value; option.textContent = name;
-      speakerSelect.append(option);
-    }
-    speakerSelect.value = data.segment.speaker ?? ""; speakerLabel.append(speakerSelect);
-    const button = document.createElement("button");
-    button.type = "button"; button.className = "review"; button.textContent = "Use reviewed transcript";
-    button.onclick = () => {
-      if (!input.value.trim() || !speakerSelect.value) { statusElement.textContent = "Confirm both the words and speaker before analysis."; return; }
-      button.disabled = true;
+    input.value = data.segment.text; input.maxLength = 2000; input.rows = 2;
+    input.oninput = () => { transcript.textContent = input.value; };
+    labelElement.append(labelText, input);
+    const chips = [["customer", "Customer"], ["salesperson", "Me"]].map(([speaker, name]) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = speaker === "customer" ? "chip primary" : "chip";
+      chip.textContent = name;
+      chip.dataset.speaker = speaker;
+      return chip;
+    });
+    const edit = document.createElement("button");
+    edit.type = "button"; edit.className = "quiet"; edit.textContent = "Edit words";
+    edit.onclick = () => {
+      labelElement.hidden = !labelElement.hidden;
+      edit.textContent = labelElement.hidden ? "Edit words" : "Done";
+      if (!labelElement.hidden) input.focus?.();
+    };
+    const row = document.createElement("div");
+    row.className = "review-row";
+    row.append(ask, ...chips, edit);
+    const confirmAs = (speaker: string) => {
+      if (!input.value.trim()) { statusElement.textContent = "Add the words before confirming who said them."; return; }
+      chips.forEach(chip => { chip.disabled = true; });
       void post(`/api/v1/sessions/${reviewSessionId}/transcripts/review`, {
         source_id: data.segment.source_id, segment_id: data.segment.segment_id,
-        text: input.value, speaker: speakerSelect.value,
+        text: input.value, speaker,
       }).then((record) => {
         const reviewed = record as unknown as RecordEvent;
         display(reviewed);
-        editor.hidden = true;
-        if (isScribe && reviewed.turn && speakerSelect.value === "customer") {
-          const coaching = document.createElement("p");
-          coaching.textContent = "Getting coaching…";
-          item.append(coaching);
-          void post(`/api/v2/sessions/${reviewSessionId}/analysis`,
-            {turn_id: reviewed.turn.turn_id}, 100000).then(result => {
-            const advice = result.advice as {suggested_reply: string | null; findings: {quote: string}[]};
-            coaching.textContent = (advice.suggested_reply || "No suggested reply.")
-              + advice.findings.map(f => "\nEvidence: " + f.quote).join("");
-          }).catch(() => { coaching.textContent = "Model coaching unavailable. Retry this turn in the workspace."; });
+        review.hidden = true;
+        waiting.delete(data.segment.source_id + "/" + data.segment.segment_id);
+        updateLiveCard();
+        if (isScribe && reviewed.turn && speaker === "customer") {
+          coachLine(item, transcript, reviewed.turn, reviewSessionId, data.segment.start_ms ?? 0);
         }
-      }).catch(() => { button.disabled = false; statusElement.textContent = "Review could not be applied. The session may have ended or this transcript was already analysed."; });
+      }).catch(() => {
+        chips.forEach(chip => { chip.disabled = false; });
+        statusElement.textContent = "Review could not be applied. The session may have ended or this transcript was already analysed.";
+      });
     };
-    editor.append(summary, labelElement, speakerLabel, button); item.append(editor);
+    chips.forEach(chip => { chip.onclick = () => confirmAs(chip.dataset.speaker!); });
+    review.append(row, labelElement); item.append(review);
   }
   $("empty-transcript").hidden = true;
   $("transcripts").append(item);
-  for (const gap of data.gaps) append("pauses", `${label}: estimated word gap ${gap.duration_ms} ms (${gap.start_ms}–${gap.end_ms} ms).`);
+  for (const gap of data.gaps) append("pauses", `${label}: about ${(gap.duration_ms / 1000).toFixed(1)} s of quiet at ${clock(gap.start_ms)}.`);
+  return {item, words: transcript};
 }
+
+// Coaching for a confirmed customer line, drawn the way the Meet panel draws it: the evidence marked in the line,
+// and the reply in the dark card pinned at the top of the call, which always answers the newest coached line.
+let latestCoached = -1;
+let coachedCount = 0;
+function coachLine(item: HTMLElement, words: HTMLElement, turn: {turn_id: string; text: string}, reviewSessionId: string,
+  start: number): void {
+  const order = coachedCount++;
+  const note = document.createElement("p");
+  note.className = "suggestion is-quiet";
+  note.textContent = "Getting coaching…";
+  item.append(note);
+  void post(`/api/v2/sessions/${reviewSessionId}/analysis`, {turn_id: turn.turn_id}, 100000).then(result => {
+    showCoaching(item, words, turn, result.advice as Advice, order, start, note);
+  }).catch(() => { note.textContent = "Coaching didn't answer. Coach this line again in the Meet panel."; });
+}
+type Advice = {suggested_reply: string | null; findings: SampleFinding[]; reply_parts?: ReplyPart[]};
+type ReplyPart = {start: number; end: number; quotes: string[]};
+function showCoaching(item: HTMLElement, words: HTMLElement, turn: {text: string}, advice: Advice, order: number,
+  start: number, existing?: HTMLElement): void {
+    const note = existing ?? document.createElement("p");
+    if (!existing) item.append(note);
+    const {parts, spans} = markText(turn.text, advice.findings);
+    words.replaceChildren(...parts);
+    item.className += " is-coached";
+    note.className = "suggestion";
+    note.textContent = advice.suggested_reply ? "You could say: " + advice.suggested_reply : "Nothing to suggest for this line.";
+    if (order < latestCoached) return;
+    latestCoached = order;
+    liveStart = start;
+    // The pinned card already says this line's reply, so the line doesn't repeat it.
+    if (answered) answered.className = answered.className.replace(/ ?is-answered/g, "");
+    item.className += " is-answered";
+    answered = item;
+    const facts = ($<HTMLTextAreaElement>("facts").value ?? "").split("\n");
+    const reply = advice.suggested_reply;
+    const {parts: replyParts, quoted} = citedParts(reply ?? "", advice.reply_parts ?? [], spans, facts);
+    if (reply) $("live-reply").replaceChildren(...replyParts);
+    else $("live-reply").textContent = "Nothing to suggest for this line. Keep listening.";
+    $("live-based").replaceChildren(...(reply && spans.length
+      ? ["Based on", ...spans.map(([, f], i) => cite(i + 1, KIND_NAMES[f.kind] ? f.kind : "sample"))] : []));
+    $("live-fact").hidden = !quoted;
+    $("live-copy").hidden = !reply;
+    $("live-card").hidden = false;
+    updateLiveCard();
+}
+// The card follows the panel's rules: it names what it is, and when the customer said more since, it says so and
+// steps back until that line is confirmed.
+const waiting = new Map<string, number>();
+let answered: HTMLElement | undefined;
+let liveStart = -1;
+function updateLiveCard(): void {
+  const phase = document.body?.dataset.phase;
+  const over = phase === "review" || phase === "ended";
+  const newer = [...waiting.values()].filter(start => start > liveStart);
+  $("live-label").textContent = over ? "Suggested reply" : "Say next";
+  // Once stopped, the last thing they said still counts: the card says so instead of looking finished.
+  $("live-stale").textContent = !newer.length ? ""
+    : phase === "ended" ? "They also said something at " + clock(Math.min(...newer)) + " that wasn't confirmed."
+    : "They said more at " + clock(Math.min(...newer)) + (over ? ". Confirm it below to coach it." : ". Confirm it below to update.");
+  $("live-stale").hidden = !newer.length;
+  $("live-card").className = "prompter live-card" + (newer.length ? " is-stale" : "");
+  $("live-copy").textContent = newer.length ? "Copy anyway" : "Copy";
+  $("live-copy").className = newer.length ? "ghost" : "";
+}
+// The card follows the page's phase wherever it's set, so its label and stale rule can't fall out of step.
+if (typeof MutationObserver !== "undefined" && document.body) {
+  new MutationObserver(updateLiveCard).observe(document.body, {attributes: true, attributeFilter: ["data-phase"]});
+}
+$("live-copy").addEventListener("click", () => {
+  const button = $<HTMLButtonElement>("live-copy");
+  void navigator.clipboard.writeText($("live-reply").textContent || "").then(() => {
+    button.textContent = "Copied";
+    setTimeout(updateLiveCard, 1600);
+  }).catch(() => { button.textContent = "Select the text to copy"; });
+});
 
 function fail(message: string): void {
   captureError = message;
@@ -236,7 +412,7 @@ async function connectSource(stream: MediaStream, role: Speaker, label: AudioLab
       if (message.type === "audio_ack") {
         const received = message.received_ms as number;
         if (Math.floor(received / 1000) !== Math.floor(source.acknowledgedMs / 1000)) {
-          sourceStatus(label, `Streaming · ${Math.floor(received / 1000)}s sent`);
+          sourceStatus(label, "Listening");
         }
         source.acknowledgedMs = received;
       }
@@ -288,6 +464,7 @@ async function connectSource(stream: MediaStream, role: Speaker, label: AudioLab
   source.source = input; source.worklet = worklet;
   worklet.port.onmessage = (event) => {
     if (!(event.data instanceof ArrayBuffer)) { source.flushed?.(); return; }
+    showLevel(label, event.data);
     if (socket.readyState !== WebSocket.OPEN) { fail("Audio connection lost. Capture stopped."); return; }
     if (!stopping && (socket.bufferedAmount > 512000 || source.sent * 100 - source.acknowledgedMs > 5000)) {
       fail("Transcription cannot keep up. Capture stopped rather than dropping audio silently."); return;
@@ -305,6 +482,7 @@ async function connectSource(stream: MediaStream, role: Speaker, label: AudioLab
 async function stopCapture(): Promise<void> {
   if (stopping) return;
   stopping = true; stopButton.disabled = true;
+  setPhase("stopping");
   statusElement.textContent = captureError ?? "Stopping capture and finishing buffered speech…";
   await Promise.all(sources.map(async (source) => {
     if (source.worklet && source.context?.state === "running") {
@@ -327,7 +505,8 @@ async function stopCapture(): Promise<void> {
       captureError ??= "Final transcription was not confirmed. Review the last transcript.";
     }
     source.socket.close();
-    sourceStatus(source.label, `Stopped · ${Math.floor(source.acknowledgedMs / 1000)}s sent`);
+    showLevel(source.label);
+    sourceStatus(source.label, "Stopped · " + clock(source.acknowledgedMs) + " captured");
   }));
   sources.length = 0;
   form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input,select,textarea")
@@ -335,7 +514,8 @@ async function stopCapture(): Promise<void> {
   $<HTMLInputElement>("consent").checked = false;
   endButton.disabled = !sessionId;
   startButton.disabled = false; stopping = false;
-  statusElement.textContent = captureError ?? "Audio stopped. Review transcripts, then end the session. History remains in memory until the server restarts.";
+  setPhase(sessionId ? "review" : "idle");
+  statusElement.textContent = captureError ?? "Audio stopped. Review the call, then end the session.";
 }
 
 form.addEventListener("submit", (event) => {
@@ -343,6 +523,7 @@ form.addEventListener("submit", (event) => {
   void (async () => {
     startButton.disabled = true; captureError = null;
     endButton.disabled = true;
+    setPhase("starting");
     statusElement.textContent = "Requesting audio access…";
     let tabStream: MediaStream | undefined;
     let microphone: MediaStream | undefined;
@@ -384,7 +565,8 @@ form.addEventListener("submit", (event) => {
       form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input,select,textarea")
         .forEach((input) => { input.disabled = true; });
       stopButton.disabled = false;
-      statusElement.textContent = "Capture is running. Keep this tab open while you are in Meet.";
+      setPhase("capturing");
+      statusElement.textContent = "Capture is running. Keep this tab open while you're in Meet.";
     } catch (error) {
       tabStream?.getTracks().forEach((track) => track.stop());
       microphone?.getTracks().forEach((track) => track.stop());
@@ -398,6 +580,12 @@ form.addEventListener("submit", (event) => {
 });
 stopButton.addEventListener("click", () => { void stopCapture(); });
 endButton.addEventListener("click", () => { void endSession(false); });
+$("end-anyway").addEventListener("click", () => { $("end-confirm").hidden = true; void endSession(true); });
+$("end-review").addEventListener("click", () => {
+  $("end-confirm").hidden = true;
+  statusElement.textContent = "Confirm the waiting lines here or in the Meet panel, then end the session.";
+  document.querySelector<HTMLElement>(".review-turn")?.scrollIntoView({block: "center"});
+});
 // The server refuses to end while final segments await review, unless the rep explicitly finishes without
 // them, so a stale tab can't close the review queue either.
 async function endSession(discardPendingReviews: boolean): Promise<void> {
@@ -418,11 +606,11 @@ async function endSession(discardPendingReviews: boolean): Promise<void> {
     if (detail?.code === "pending_reviews") {
       endButton.disabled = false;
       const count = Number(detail.pending);
-      const waiting = count === 1 ? "1 final segment still needs" : `${count} final segments still need`;
-      if (confirm(`${waiting} review. The last turns can hold the agreed next step.\n\n`
-        + "OK: end the session without them. They can't be reviewed afterwards.\n"
-        + "Cancel: keep the session open and review them first.")) return endSession(true);
-      statusElement.textContent = `${waiting} review. Confirm them here or in the Meet panel, then end the session.`;
+      // Asked on the page, not in a browser dialog: ending without them can't be undone.
+      $("end-confirm-text").textContent = (count === 1 ? "1 line still needs" : `${count} lines still need`)
+        + " checking. The last lines often hold the agreed next step, and once the session ends they can't be checked.";
+      $("end-confirm").hidden = false;
+      $("end-review").focus?.();
       return;
     }
   }
@@ -438,6 +626,7 @@ async function endSession(discardPendingReviews: boolean): Promise<void> {
     sessionId = null;
     $<HTMLInputElement>("product").disabled = false; $<HTMLTextAreaElement>("facts").disabled = false;
     document.querySelectorAll<HTMLButtonElement>(".review").forEach((button) => { button.disabled = true; });
+    setPhase("ended");
     statusElement.textContent = "Session ended. You can start a new capture session.";
   }
 }
@@ -460,49 +649,217 @@ window.addEventListener("DOMContentLoaded", () => {
   });
 });
 
-// Pre-call check: transcription and coaching are reported separately, and coaching is proven by an actual
-// suggestion on a fictional call rather than by a model listing.
+// When an update changes a card's height in place, ease from the old height to the new one so the lines below glide
+// instead of jumping (slow in, slow out). Skipped under reduced motion and where the browser can't animate.
+function smoothHeight(element: HTMLElement, update: () => void): void {
+  const before = element.offsetHeight;
+  update();
+  const after = element.offsetHeight;
+  if (!before || !after || Math.abs(after - before) < 2 || typeof element.animate !== "function"
+    || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  element.animate([{height: before + "px", overflow: "hidden"}, {height: after + "px", overflow: "hidden"}],
+    {duration: Math.min(420, 180 + Math.abs(after - before) * 1.5), easing: "cubic-bezier(.22,1,.36,1)"});
+}
+
+// Pre-call check: the connection, transcription and coaching are reported separately, and coaching is proven by an
+// actual suggestion on a fictional call rather than by a model listing.
 const PROVIDER_NAMES: Record<string, string> = {claude: "Claude", ollama: "Ollama"};
+type Row = "connection" | "transcription" | "coaching";
+function row(name: Row, state: "" | "is-checking" | "is-ok" | "is-fail", text: string): void {
+  $("row-" + name).className = state;
+  $("check-" + name).textContent = text;
+}
+// The fictional customer line marked the way the panel marks a real one, with its notes, and the reply in the
+// panel's card, the rep's own facts underlined where it quotes them.
+type SampleFinding = {kind: string; quote: string; observation?: string};
+const KIND_NAMES: Record<string, string> = {goal: "Goal", concern: "Concern", question: "Question", next_step: "Next step"};
+function cite(n: number, kind: string): HTMLElement {
+  const badge = document.createElement("span");
+  badge.className = "cite";
+  badge.dataset.kind = kind;
+  badge.textContent = String(n);
+  return badge;
+}
+// A customer line with each quoted piece of evidence highlighted and numbered, in the order it was said.
+function markText(customer: string, findings: SampleFinding[]): {parts: (Node | string)[]; spans: [number, SampleFinding][]} {
+  const spans: [number, SampleFinding][] = [];
+  for (const finding of findings) {
+    const at = finding.quote ? customer.indexOf(finding.quote) : -1;
+    if (at >= 0 && !spans.some(([start, f]) => at < start + f.quote.length && at + finding.quote.length > start)) spans.push([at, finding]);
+  }
+  spans.sort((a, b) => a[0] - b[0]);
+  const parts: (Node | string)[] = [];
+  let cursor = 0;
+  spans.forEach(([at, finding], index) => {
+    const mark = document.createElement("mark");
+    mark.dataset.kind = KIND_NAMES[finding.kind] ? finding.kind : "sample";
+    mark.dataset.n = String(index + 1);
+    mark.style.setProperty("--i", String(index));
+    mark.textContent = finding.quote;
+    parts.push(customer.slice(cursor, at), mark);
+    cursor = at + finding.quote.length;
+  });
+  parts.push(customer.slice(cursor));
+  return {parts, spans};
+}
+// The reply with the rep's approved facts dotted where it quotes them as written.
+// The reply with each cited part numbered where it ends, matching the numbers on the customer's words.
+function citedParts(reply: string, replyParts: ReplyPart[], spans: [number, SampleFinding][], facts: string[]
+): {parts: (Node | string)[]; quoted: boolean} {
+  const out: (Node | string)[] = [];
+  let cursor = 0, quoted = false;
+  const plain = (text: string) => { const f = factParts(text, facts); quoted ||= f.quoted; return f.parts; };
+  replyParts.forEach((part, index) => {
+    const ns = part.quotes.map(q => spans.findIndex(([, f]) => f.quote === q)).filter(i => i >= 0);
+    if (!ns.length || part.start < cursor) return;
+    out.push(...plain(reply.slice(cursor, part.start)));
+    const span = document.createElement("span");
+    span.className = "part";
+    span.dataset.n = ns.map(i => i + 1).join(" ");
+    span.style.setProperty("--i", String(index));
+    const badges = document.createElement("span");
+    badges.className = "part-cites";
+    badges.setAttribute("aria-label", "answers " + ns.map(i => "their " + (KIND_NAMES[spans[i][1].kind] ?? "point").toLowerCase()
+      + ", “" + (spans[i][1].quote.length > 48 ? spans[i][1].quote.slice(0, 46) + "…" : spans[i][1].quote) + "”").join(" and "));
+    badges.append(...ns.map(i => cite(i + 1, KIND_NAMES[spans[i][1].kind] ? spans[i][1].kind : "sample")));
+    span.append(...plain(reply.slice(part.start, part.end)), badges);
+    out.push(span);
+    cursor = part.end;
+  });
+  out.push(...plain(reply.slice(cursor)));
+  return {parts: out, quoted};
+}
+function factParts(reply: string, facts: string[]): {parts: (Node | string)[]; quoted: boolean} {
+  const parts: (Node | string)[] = [];
+  let rest = reply;
+  let quoted = false;
+  for (const fact of facts.map(f => f.trim().replace(/\.$/, "")).filter(Boolean)) {
+    const at = rest.indexOf(fact);
+    if (at < 0) continue;
+    const span = document.createElement("span");
+    span.className = "fact";
+    span.textContent = fact;
+    parts.push(rest.slice(0, at), span);
+    rest = rest.slice(at + fact.length);
+    quoted = true;
+  }
+  parts.push(rest);
+  return {parts, quoted};
+}
+// On a wide page the rehearsal fills the empty call column beside the checklist; in a narrow one it stays in its row.
+function placeSample(): void {
+  const sample = $("check-sample");
+  const wide = isWide();
+  // Moving a node restarts its animations, so it only moves when its place actually changes.
+  if (wide && sample.parentElement !== $("rehearsal-slot")) $("rehearsal-slot").append?.(sample);
+  // Narrow, it sits under the checklist rather than inside a row of it: one box, not three.
+  if (!wide && sample.previousElementSibling !== $("precheck-results")) $("precheck-results").after?.(sample);
+  // The heading shows only with a rehearsal under it.
+  $("rehearsal").hidden = !wide || sample.hidden;
+}
+const isWide = () => Boolean(window.matchMedia?.("(min-width: 960px)").matches && document.body?.dataset.phase === "idle");
+window.matchMedia?.("(min-width: 960px)").addEventListener?.("change", placeSample);
+function showSample(customer: string, findings: SampleFinding[], reply: string | null, facts: string[],
+  replyParts: ReplyPart[] = []): void {
+  const {parts, spans} = markText(customer, findings);
+  const notes = spans.map(([, finding], index) => {
+    const item = document.createElement("li");
+    item.dataset.kind = KIND_NAMES[finding.kind] ? finding.kind : "sample";
+    item.style.setProperty("--i", String(index));
+    const kind = document.createElement("span");
+    kind.className = "kind";
+    kind.textContent = KIND_NAMES[finding.kind] ?? "Evidence";
+    const why = document.createElement("span");
+    why.className = "why";
+    why.textContent = finding.observation ?? "";
+    item.append(cite(index + 1, item.dataset.kind), kind, why);
+    return item;
+  });
+  const {parts: replyNodes, quoted} = citedParts(reply ?? "", replyParts, spans, facts);
+  // Placed before it's filled, so its entrance plays once, where it will stay.
+  placeSample();
+  smoothHeight($("rehearsal").hidden ? $("row-coaching") : $("rehearsal"), () => {
+    $("sample-line").replaceChildren(...parts);
+    $("sample-notes").replaceChildren(...notes);
+    $("sample-based").replaceChildren(...(spans.length && reply ? ["Based on", ...spans.map(([, f], i) => cite(i + 1, KIND_NAMES[f.kind] ? f.kind : "sample"))] : []));
+    if (reply) $("sample-reply").replaceChildren(...replyNodes);
+    else $("sample-reply").textContent = "Nothing to say yet. There wasn't enough to go on, so it would ask a question first.";
+    $("sample-facts").hidden = !quoted;
+    const sample = $("check-sample");
+    sample.className = "sample is-fresh";
+    sample.hidden = false;
+    $("rehearsal").hidden = !isWide();
+  });
+}
 async function preCallCheck(): Promise<void> {
   const button = $<HTMLButtonElement>("precheck");
   button.disabled = true;
-  $("precheck-results").hidden = false;
-  $("check-transcription").textContent = $("check-coaching").textContent = "Checking…";
+  row("connection", "is-checking", "Checking…");
+  row("transcription", "", providerName());
+  row("coaching", "", "Not checked yet");
+  $("check-sample").hidden = true; $("rehearsal").hidden = true;
   $("flow-audio").textContent = $("flow-text").textContent = "";
   try {
     const query = new URLSearchParams({provider: $<HTMLSelectElement>("provider").value, extension_origin: location.origin});
-    const response = await call("/api/v2/capture/readiness?" + query, {signal: AbortSignal.timeout(5000)});
-    if (!response.ok) throw Error(response.status === 403 ? unreachable() : "Update and restart the backend, then run the check again.");
-    const ready = await response.json();
-    $("check-transcription").textContent = ready.transcription.ready ? "Ready." : "Not ready. " + ready.transcription.problems.join(" ");
-    $("flow-audio").textContent = ready.data_flow.audio;
-    $("flow-text").textContent = ready.data_flow.reviewed_text_and_facts.join(", or if unavailable, ");
-    if (!ready.coaching.ready) {
-      $("check-coaching").textContent = "Not ready. " + ready.coaching.problems.join(" ");
+    let response: Response;
+    try { response = await call("/api/v2/capture/readiness?" + query, {signal: AbortSignal.timeout(5000)}); }
+    catch { row("connection", "is-fail", unreachable()); return; }
+    if (!response.ok) {
+      row("connection", "is-fail", response.status === 403 ? unreachable() : "This Pitch Lens is out of date. Update and restart it, then check again.");
       return;
     }
-    $("check-coaching").textContent = "Asking for a suggestion on a fictional customer line…";
-    const check = await call("/api/v2/coaching/check", {method: "POST", signal: AbortSignal.timeout(100000)});
+    const ready = await response.json();
+    row("connection", "is-ok", API === LOCAL_API ? "Running on this computer." : "Signed in at " + new URL(API).host + ".");
+    row("transcription", ready.transcription.ready ? "is-ok" : "is-fail",
+      ready.transcription.ready ? "Ready." : "Not ready. " + ready.transcription.problems.join(" "));
+    $("flow-audio").textContent = "Meeting audio goes to " + ready.data_flow.audio + ".";
+    // Where the words go matters to the rep; the exact model doesn't, so model ids in brackets are left out.
+    $("flow-text").textContent = ("Checked lines and your facts go to "
+      + ready.data_flow.reviewed_text_and_facts.join(", or if unavailable, ") + ".").replace(/ \([^)]*\)/g, "");
+    if (!ready.coaching.ready) {
+      row("coaching", "is-fail", "Not ready. " + ready.coaching.problems.join(" "));
+      return;
+    }
+    row("coaching", "is-checking", "Asking for a reply to a made-up customer line…");
+    let check: Response;
+    const facts = ($<HTMLTextAreaElement>("facts").value ?? "").split("\n").map(fact => fact.trim()).filter(Boolean);
+    const product = ($<HTMLInputElement>("product").value ?? "").trim();
+    const own = facts.length > 0 && product.length > 0;
+    try {
+      check = await call("/api/v2/coaching/check", {method: "POST", signal: AbortSignal.timeout(100000),
+        ...(own ? {headers: {"Content-Type": "application/json"}, body: JSON.stringify({product: {name: product, facts}})} : {})});
+    }
+    catch (error) {
+      row("coaching", "is-fail", error instanceof Error && error.name === "TimeoutError"
+        ? "Not ready. No answer within 100 s." : "Not ready. The connection dropped while the model was answering.");
+      return;
+    }
     const sample = await check.json().catch(() => ({}));
     if (!check.ok) {
-      $("check-coaching").textContent = "Not ready. " + (typeof sample.detail === "string" ? sample.detail : "The coaching check failed.");
+      row("coaching", "is-fail", "Not ready. " + (typeof sample.detail === "string" ? sample.detail : "The coaching check failed."));
       return;
     }
     const notes = ready.coaching.problems.length ? " Note: " + ready.coaching.problems.join(" ") : "";
-    $("check-coaching").textContent = `Ready. ${PROVIDER_NAMES[sample.provider] ?? sample.provider} (${sample.model}) `
-      + `answered in ${sample.seconds} s. Customer: “${sample.customer}” Suggested reply: `
-      + (sample.suggested_reply ? `“${sample.suggested_reply}”` : "none (not enough evidence)")
-      + (sample.reply_replaced ? " The model's own reply promised something not in the facts, so it was replaced." : "")
-      + notes;
-  } catch (error) {
-    $("check-transcription").textContent = error instanceof Error && error.name !== "TimeoutError" && !(error instanceof TypeError)
-      ? error.message : unreachable();
-    $("check-coaching").textContent = "";
+    row("coaching", "is-ok", `Ready. ${PROVIDER_NAMES[sample.provider] ?? sample.provider} answered in ${sample.seconds} s.`
+      + (sample.reply_replaced ? " Its own reply promised something not in your facts, so a safe one replaced it." : "") + notes);
+    $("sample-source").textContent = own ? "Rehearsed with your facts." : "Rehearsed with a made-up product. Add your facts above to rehearse with them.";
+    showSample(sample.customer, sample.findings ?? (sample.quotes ?? []).map((quote: string) => ({kind: "sample", quote})),
+      sample.suggested_reply, sample.facts ?? [], sample.reply_parts ?? []);
   } finally {
     button.disabled = false;
+    button.textContent = "Check again";
   }
 }
 $("precheck").addEventListener("click", () => { void preCallCheck(); });
+
+// The transcription choice names itself in the checklist and in what the participants agree to.
+const providerName = () => $<HTMLSelectElement>("provider").value === "local" ? "Local Whisper, on this computer" : "ElevenLabs Scribe";
+$("provider").addEventListener("change", () => {
+  row("transcription", "", providerName());
+  $("flow-audio").textContent = "";
+  $("consent-who").textContent = $<HTMLSelectElement>("provider").value === "local"
+    ? "their audio being transcribed on this computer" : "ElevenLabs transcribing their audio";
+});
 
 // Backend address setting. A hosted address needs Chrome's permission for that one host, and the rep must
 // sign in to it once in a normal tab so Chrome holds the Cloudflare Access login cookie.
@@ -511,6 +868,11 @@ function showBackend(): void {
   const signIn = $<HTMLAnchorElement>("backend-signin");
   signIn.hidden = API === LOCAL_API;
   signIn.href = API + "/";
+  row("connection", "", API === LOCAL_API ? "On this computer" : new URL(API).host);
+  row("transcription", "", providerName());
+  row("coaching", "", "Not checked yet");
+  $("check-sample").hidden = true; $("rehearsal").hidden = true;
+  $("flow-audio").textContent = $("flow-text").textContent = "";
   if (!sessionId) $<HTMLAnchorElement>("workspace-link").href = API + "/";
 }
 $("backend-form").addEventListener("submit", event => {

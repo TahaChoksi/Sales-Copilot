@@ -9,7 +9,7 @@
 <body class="guide-page">
 <a class="skip" href="#main">Skip to the guide</a>
 <header class="bar"><a class="brand" href="/" aria-label="Pitch Lens home"><span class="mark" aria-hidden="true"></span><span class="brand-name">Pitch Lens</span></a>
-<nav class="bar-links" aria-label="Workspace"><a href="/">Coaching</a><a href="/baseline" aria-label="Rule-based workspace"><span class="long">Rule-based workspace</span><span class="short">Rules</span></a><a href="/?examples" aria-label="Saved examples"><span class="long">Saved examples</span><span class="short">Saved</span></a></nav>
+<nav class="bar-links" aria-label="Workspace"><a href="/">Coaching</a><a href="/?examples" aria-label="Saved examples"><span class="long">Saved examples</span><span class="short">Saved</span></a></nav>
 <details class="menu"><summary>Menu</summary><nav aria-label="Workspace"><a href="/">Coaching</a><a href="/baseline">Rule-based workspace</a><a href="/?examples">Saved examples</a></nav></details></header>
 <main id="main" class="guide">
   <header class="guide-head">
@@ -22,21 +22,23 @@
     <h2 id="ways-title" class="visually-hidden">Two ways to open it</h2>
     <article class="way">
       <figure class="mock mock-capture" aria-hidden="true">
-        <div class="mock-top"><span class="mock-title">Call capture</span><span class="mock-link"><mark data-kind="goal">Open workspace</mark></span></div>
-        <div class="mock-body"><span class="mock-line"></span><span class="mock-line short"></span><span class="mock-pill">Stop capture</span></div>
+        <div class="mock-top"><span class="mock-brand"><span class="mark"></span>Pitch Lens</span><span class="mock-link"><mark data-kind="goal">Open workspace</mark></span></div>
+        <div class="mock-body"><span class="mock-head"><span class="mock-title">The call</span><span class="mock-live">Live 12:48</span><span class="mock-pill">Stop capture</span></span>
+          <span class="mock-line"></span><span class="mock-line said"></span><span class="mock-line short"></span></div>
       </figure>
       <p class="eyebrow way-num">From the capture page</p>
-      <h3>Use <q>Open workspace</q> at the top</h3>
-      <p>This is the page the extension opens when you click its icon on a Meet tab. Once capture has started, the link points at that call’s session.</p>
+      <div class="way-text"><h3>Use <q>Open workspace</q> at the top</h3>
+      <p>The extension opens this page when you click its icon on a Meet tab. Once capture starts, the link points at that call’s session.</p></div>
     </article>
     <article class="way">
       <figure class="mock mock-panel" aria-hidden="true">
-        <div class="mock-top"><span class="mock-title">Meet coaching</span></div>
-        <div class="mock-body"><span class="mock-line"></span><span class="mock-line short"></span><span class="mock-link"><mark data-kind="goal">Open session workspace</mark></span></div>
+        <div class="mock-top"><span class="mock-brand"><span class="mark"></span>Pitch Lens</span><span class="mock-status">Up to date</span></div>
+        <div class="mock-body"><span class="mock-prompter"><span class="mock-line"></span><span class="mock-line short"></span></span>
+          <span class="mock-line said"></span><span class="mock-line short said"></span><span class="mock-link"><mark data-kind="goal">Open session workspace</mark></span></div>
       </figure>
       <p class="eyebrow way-num">From the Meet side panel</p>
-      <h3>Use <q>Open session workspace</q> at the bottom</h3>
-      <p>The side panel sits next to the meeting. Its link opens the same session, so you can move between the two without losing your place.</p>
+      <div class="way-text"><h3>Use <q>Open session workspace</q> at the bottom</h3>
+      <p>The side panel sits next to the meeting. Its link opens the same session, so you can move between the two without losing your place.</p></div>
     </article>
   </section>
 
@@ -44,11 +46,11 @@
     <h2 id="see-title">What you’ll find there</h2>
     <dl class="guide-list">
       <div><dt>The turns you’ve confirmed</dt>
-        <dd>Turns still marked <q>Needs review</q> stay in the extension. Confirm them on the capture page or in the side panel and they appear here.</dd></div>
+        <dd>Turns still marked <q>To confirm</q> stay in the extension. Confirm them on the capture page or in the side panel and they appear here.</dd></div>
       <div><dt>New turns as they arrive</dt>
         <dd>While the page is open, confirmed turns show up on their own. <q>Refresh turns from Meet</q> fetches them by hand if they don’t.</dd></div>
       <div><dt>Coaching you already asked for</dt>
-        <dd>If you coached a line in the side panel, its notes and draft reply are waiting here. You don’t need to coach it again.</dd></div>
+        <dd>If you coached a line in the side panel, its notes and suggested reply are waiting here. You don’t need to coach it again.</dd></div>
     </dl>
   </section>
 
@@ -56,13 +58,13 @@
     <h2 id="missing-title">If the call isn’t there</h2>
     <dl class="guide-list guide-fixes">
       <div><dt>“We couldn’t find that session.”</dt>
-        <dd>The backend restarted. Sessions and their transcripts live in its memory, so a restart clears them. Keep the backend running until you’ve finished reviewing.</dd></div>
+        <dd>Pitch Lens restarted, and calls are kept in memory only, so that call is gone. It restarts after six idle hours and when it’s updated. Review each call the same day, and copy anything you need into your CRM before you close the tab.</dd></div>
       <div><dt>You closed the capture page</dt>
         <dd>Click the extension icon again on the same Meet tab. It reconnects to the session it was capturing, and <q>Open workspace</q> points at it again.</dd></div>
       <div><dt>The link opens a page that won’t load</dt>
-        <dd>Start the backend. The extension always connects to <code>127.0.0.1:8000</code>, so run it on that port.</dd></div>
+        <dd>Sign in to Pitch Lens in a Chrome tab, then open the link again. If it still won’t load, check the address under <q>Change address</q> on the capture page.</dd></div>
       <div><dt>The session has ended</dt>
-        <dd>It still opens until the backend restarts, and you can still coach its turns. You can’t add or confirm new ones.</dd></div>
+        <dd>It still opens until Pitch Lens restarts, and you can still coach its turns. You can’t add or confirm new ones.</dd></div>
     </dl>
   </section>
 
