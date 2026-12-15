@@ -1,74 +1,122 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Pitch Lens · Call capture</title><link rel="stylesheet" href="capture.css">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark">
+<title>Pitch Lens · Call capture</title><link rel="icon" href="icons/32.png"><link rel="stylesheet" href="capture.css">
 </head>
-<body><main>
-<header class="page-header">
-  <div><span class="brand">Pitch Lens</span><h1>Call capture</h1></div>
-  <a id="workspace-link" href="http://127.0.0.1:8000/" target="_blank" rel="noopener">Open workspace</a>
-</header>
-<div class="capture-layout">
-  <section class="card setup" aria-labelledby="setup-title">
-    <h2 id="setup-title">Capture settings</h2>
-    <form id="capture-form">
-      <label>Transcription<select id="provider"><option value="scribe">ElevenLabs Scribe Live</option><option value="local">Local Whisper</option></select></label>
-      <p class="muted">Scribe sends audio to ElevenLabs. Local Whisper processes it on this computer.</p>
-      <label>Meeting tab speaker<select id="remote-role"><option value="">Unknown or multiple participants</option><option value="customer">Customer (one-to-one call)</option><option value="salesperson">Salesperson</option></select></label>
-      <label class="check"><input id="microphone" type="checkbox"><span>Include my microphone<span class="hint">Capture your side of the call as the salesperson. Use headphones to reduce echo.</span></span></label>
-      <details>
-        <summary>Product and coaching settings</summary>
-        <label>Product name <input id="product" required maxlength="120" value="Demo software subscription"></label>
-        <label>Verified product facts <textarea id="facts" rows="3" placeholder="One verified fact per line"></textarea></label>
-        <label class="check"><input id="coaching" type="checkbox"><span>Enable baseline coaching for quality-checked Local Whisper turns</span></label>
-        <p class="muted">Model coaching sends confirmed text and product facts to the coaching providers listed by the pre-call check.</p>
-      </details>
-      <section class="precheck" aria-labelledby="precheck-title">
-        <h3 id="precheck-title">Pre-call check</h3>
-        <p class="muted">Before the call, confirm transcription is set up and coaching answers a fictional customer line.</p>
-        <button type="button" id="precheck" class="secondary">Run pre-call check</button>
-        <dl id="precheck-results" hidden>
-          <dt>Transcription</dt><dd id="check-transcription"></dd>
-          <dt>Coaching</dt><dd id="check-coaching" aria-live="polite"></dd>
-          <dt>Meeting audio goes to</dt><dd id="flow-audio"></dd>
-          <dt>Reviewed text and product facts go to</dt><dd id="flow-text"></dd>
-        </dl>
-      </section>
-      <label class="check consent"><input id="consent" type="checkbox" required><span>Participants agreed to the selected provider processing their audio.</span></label>
-      <div class="actions">
-        <button id="start" type="submit" disabled>Start capture</button>
-        <button id="stop" type="button" disabled>Stop capture</button>
-        <button id="end-session" type="button" class="secondary" disabled>End session after review</button>
+<body class="capture-page" data-phase="idle">
+<header class="bar"><span class="brand"><span class="mark" aria-hidden="true"></span>Pitch Lens</span>
+  <a id="workspace-link" class="bar-link" href="http://127.0.0.1:8000/" target="_blank" rel="noopener">Open workspace</a></header>
+<main>
+<section class="setup" aria-labelledby="phase-title">
+  <p class="eyebrow">Google Meet capture</p>
+  <h1 id="phase-title">Set up this call</h1>
+  <p id="setup-summary" class="setup-summary"><span id="summary-text"></span><button type="button" id="show-setup" class="quiet" aria-expanded="false">Show setup</button></p>
+  <form id="capture-form">
+  <ol class="steps">
+    <li class="step">
+      <h2>Describe the call</h2>
+      <div class="fields">
+        <label>Product name<input id="product" required maxlength="120" value="Demo software subscription"></label>
+        <label>Approved facts<span class="hint">One per line. Replies quote only these.</span>
+          <textarea id="facts" rows="3" placeholder="e.g. Trials last 14 days."></textarea></label>
+        <label>Who's on the meeting tab<select id="remote-role"><option value="">More than one person, or not sure</option><option value="customer">The customer (one-to-one call)</option><option value="salesperson">You</option></select></label>
+        <label class="check"><input id="microphone" type="checkbox"><span>Include my microphone<span class="hint">Captures your side too. Wear headphones so the call doesn't echo into it.</span></span></label>
       </div>
-    </form>
-    <details class="connection"><summary>Connection details</summary>
-      <form id="backend-form">
-        <label>Backend address<input id="backend-url" type="url" required placeholder="http://127.0.0.1:8000" autocomplete="off"></label>
-        <p class="muted">Leave as <code>http://127.0.0.1:8000</code> for a backend on this computer, or enter your hosted address (https).</p>
-        <button type="submit" class="secondary">Save address</button>
-      </form>
-      <p id="backend-status" role="status" class="muted"></p>
-      <p><a id="backend-signin" target="_blank" rel="noopener" hidden>Sign in to the hosted backend</a></p>
-      <p id="origin"></p>
-    </details>
+    </li>
+    <li class="step">
+      <h2>Check the setup</h2>
+      <ol id="precheck-results" class="checks" aria-live="polite">
+        <li id="row-connection"><span class="dot" aria-hidden="true"></span><div>
+          <h3>Pitch Lens</h3>
+          <p id="check-connection" class="result">On this computer</p>
+          <details class="more"><summary>Change address</summary><div class="more-body">
+            <label>Address<input id="backend-url" form="backend-form" type="url" placeholder="https://app.pitchlens.io" autocomplete="off" spellcheck="false"></label>
+            <p class="hint">Use your hosted address (https), or <code>http://127.0.0.1:8000</code> for Pitch Lens on this computer.</p>
+            <p><button type="submit" form="backend-form">Save address</button></p>
+            <p id="backend-status" role="status" class="hint"></p>
+            <p id="origin" class="hint"></p>
+          </div></details>
+          <p><a id="backend-signin" class="out" target="_blank" rel="noopener" hidden>Sign in to Pitch Lens</a></p>
+        </div></li>
+        <li id="row-transcription"><span class="dot" aria-hidden="true"></span><div>
+          <h3>Transcription</h3>
+          <p id="check-transcription" class="result">ElevenLabs Scribe</p>
+          <p id="flow-audio"></p>
+          <details class="more"><summary>Change</summary><div class="more-body">
+            <label>Transcribe with<select id="provider"><option value="scribe">ElevenLabs Scribe</option><option value="local">Local Whisper, on this computer</option></select></label>
+            <label class="check"><input id="coaching" type="checkbox"><span>Rule-based coaching on checked Local Whisper lines</span></label>
+          </div></details>
+        </div></li>
+        <li id="row-coaching"><span class="dot" aria-hidden="true"></span><div>
+          <h3>Coaching</h3>
+          <p id="check-coaching" class="result">Not checked yet</p>
+          <figure id="check-sample" class="sample" hidden>
+            <p class="eyebrow sample-tag">Rehearsal · a made-up customer line</p>
+            <blockquote id="sample-line"></blockquote>
+            <ol id="sample-notes" class="notes"></ol>
+            <figcaption class="prompter sample-card"><p class="eyebrow"><span>Say next</span><span id="sample-based"></span></p>
+              <p id="sample-reply" class="sample-reply"></p><p id="sample-facts" class="fact-note" hidden>Approved fact</p></figcaption>
+            <p id="sample-source" class="hint"></p></figure>
+          <p id="flow-text"></p>
+        </div></li>
+      </ol>
+      <p class="check-actions"><button type="button" id="precheck">Run pre-call check</button><span class="hint">Coaching answers a made-up customer line, using your facts.</span></p>
+    </li>
+    <li class="step consent-step">
+      <h2>Get agreement</h2>
+      <label class="check"><input id="consent" type="checkbox" required><span>Everyone on the call agreed to <span id="consent-who">ElevenLabs transcribing their audio</span>.</span></label>
+    </li>
+    <li class="step go-step">
+      <div class="actions"><button id="start" class="primary" type="submit" disabled>Start capture</button></div>
+      <p class="hint">Keep this tab open while you're in Meet. Lines arrive in the Meet panel to confirm.</p>
+    </li>
+  </ol>
+  </form>
+  <form id="backend-form" hidden></form>
+</section>
+<section class="call" aria-labelledby="call-title">
+  <div class="call-head"><h2 id="call-title">The call</h2><span id="live" class="live" hidden>Live <time id="clock">0:00</time></span>
+    <div class="call-actions"><button type="button" id="panel" disabled>Open Meet panel</button>
+      <button id="stop" type="button" class="danger" disabled>Stop capture</button><button id="end-session" type="button" disabled>End session</button></div></div>
+  <p id="status" role="status">Capture hasn't started.</p>
+  <div id="call-example" class="ghost call-example" aria-hidden="true">
+    <p class="ghost-label">Example · what a coached line looks like</p>
+    <p class="ghost-said">“We want people to stop <mark data-kind="goal">arguing about rooms by January<span class="cite" data-kind="goal">1</span></mark>.”</p>
+    <div class="prompter"><p class="eyebrow"><span>Say next</span></p>
+      <p class="ghost-reply"><span class="part">Which team would start the trial?<span class="part-cites"><span class="cite" data-kind="goal">1</span></span></span></p></div>
+  </div>
+  <section id="rehearsal" class="rehearsal" aria-labelledby="rehearsal-title" hidden>
+    <h3 id="rehearsal-title" class="eyebrow">Rehearsal · a made-up customer line</h3>
+    <div id="rehearsal-slot"></div>
   </section>
-  <section class="card session" aria-labelledby="transcript-title">
-    <div class="section-header"><h2 id="transcript-title">Call transcript</h2><button type="button" class="secondary" id="panel" disabled>Open Meet panel</button></div>
-    <p id="status" role="status">Capture is stopped.</p>
-    <p id="readiness" role="status" class="muted"></p>
+  <div id="end-confirm" class="end-confirm" role="alertdialog" aria-labelledby="end-confirm-text" hidden>
+    <p id="end-confirm-text"></p>
+    <p class="end-confirm-actions"><button type="button" id="end-review" class="primary">Review them first</button><button type="button" id="end-anyway" class="danger">End without them</button></p>
+  </div>
+  <p id="readiness" role="status" class="hint"></p>
+  <div class="rail">
+    <aside id="live-card" class="prompter live-card" aria-live="polite" hidden>
+      <p class="eyebrow"><span id="live-label">Say next</span><span id="live-based"></span></p>
+      <p id="live-stale" class="stale" role="status" hidden></p>
+      <p id="live-reply" class="live-reply"></p>
+      <p id="live-fact" class="fact-note" hidden>Approved fact</p>
+      <div class="prompter-actions"><button type="button" id="live-copy" hidden>Copy</button></div>
+    </aside>
     <div class="sources">
-      <div><strong>Meeting tab</strong><span id="level-tab">Waiting to start</span></div>
-      <div><strong>Microphone</strong><span id="level-mic">Optional</span></div>
+      <div class="source"><b>Meeting tab</b><span id="level-tab">Waiting to start</span><div id="meter-tab" class="meter" aria-hidden="true"></div></div>
+      <div class="source"><b>Your microphone</b><span id="level-mic">Optional</span><div id="meter-mic" class="meter" aria-hidden="true"></div></div>
     </div>
-    <p id="partial-tab" class="caption"></p><p id="partial-mic" class="caption"></p>
-    <p id="empty-transcript" class="empty">Final turns will appear here as the provider finishes recognizing them. Confirm the words and speaker before using coaching.</p>
-    <ol id="transcripts" class="turns" aria-label="Final transcript turns"></ol>
-    <details class="timing"><summary>Timing observations</summary>
-      <p class="muted">Word gaps are alignment estimates. Quiet audio can also come from mute, noise suppression, or a connection issue.</p>
-      <ol id="pauses"></ol>
-    </details>
-  </section>
-</div>
-</main><script type="module" src="build/capture.js"></script></body>
+  </div>
+  <p id="empty-transcript" class="empty">What's said shows up here, line by line. Check each line before it's coached.</p>
+  <ol id="transcripts" class="script" aria-label="Final transcript turns"></ol>
+  <p id="partial-tab" class="caption"></p><p id="partial-mic" class="caption"></p>
+  <details class="timing more"><summary>Pauses</summary>
+    <p class="hint">Word gaps are estimates. A quiet stretch can also be mute, noise suppression or a dropped connection.</p>
+    <ol id="pauses"></ol>
+  </details>
+</section>
+</main>
+<script type="module" src="build/capture.js"></script>
+</body>
 </html>

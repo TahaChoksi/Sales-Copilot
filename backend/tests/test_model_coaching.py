@@ -455,6 +455,15 @@ def test_pre_call_check_produces_a_sample_suggestion_through_the_real_path(claud
     assert (result["provider"], result["suggested_reply"], result["reply_replaced"]) == (
         "claude", "Trials last 14 days. Which team would start?", False)
     assert result["quotes"] == ["Is there a trial"] and result["seconds"] >= 0
+    # The capture page marks the sample line the way the panel marks a real one.
+    assert result["findings"] == [{"kind": "question", "quote": "Is there a trial", "observation": "Asks about a trial."}]
+    # The rehearsal can use the rep's own facts, so they see the reply their call would get.
+    claude.reply.suggested_reply = "Our pilot runs 30 days. Which team would start?"
+    own = client.post("/api/v2/coaching/check", json={"product": {"name": "Deskly", "facts": ["Our pilot runs 30 days."]}}).json()
+    assert (own["suggested_reply"], own["reply_replaced"], own["facts"]) == (
+        "Our pilot runs 30 days. Which team would start?", False, ["Our pilot runs 30 days."])
+    assert client.post("/api/v2/coaching/check").json()["reply_replaced"] is True  # not a fact of the sample product
+    claude.reply.suggested_reply = "Trials last 14 days. Which team would start?"
     # The check applies the same safeguards: an invented promise is replaced, an invented quote fails.
     claude.reply.suggested_reply = "Yes, a free 30-day trial."
     assert client.post("/api/v2/coaching/check").json()["reply_replaced"] is True
@@ -523,3 +532,45 @@ def test_pages_hide_saved_examples_when_saving_is_off(page):
     client = TestClient(create_app())
     assert '<script defer src="/workspace/assets/features.js"></script>' in client.get(page).text
     assert client.get("/workspace/assets/features.js").status_code == 200
+
+
+def test_reply_parts_cite_only_real_findings_in_reply_order(monkeypatch):
+    client = TestClient(create_app())
+    session = client.post("/api/v1/sessions", json={"product": {"name": "Demo", "facts": ["Trials last 14 days."]}}
+                          ).json()["session_id"]
+    turn = client.post(f"/api/v1/sessions/{session}/turns", json={
+        "speaker": "customer", "text": "We keep double-booking rooms. Is there a trial?"}).json()["turn_id"]
+    reply = "Trials last 14 days. How often does the double-booking happen?"
+    coach_with(monkeypatch, lambda context: {"suggested_reply": reply, "findings": [
+        {"kind": "concern", "observation": "Rooms clash.", "turn_id": turn, "quote": "We keep double-booking rooms."},
+        {"kind": "question", "observation": "Asks about a trial.", "turn_id": turn, "quote": "Is there a trial?"}],
+        "reply_basis": [
+            {"text": "Trials last 14 days.", "quotes": ["Is there a trial?", "not a finding"]},
+            {"text": "Not in the reply.", "quotes": ["Is there a trial?"]},
+            {"text": "How often does the double-booking happen?", "quotes": ["We keep double-booking rooms."]}]})
+    advice = client.post(f"/api/v2/sessions/{session}/analysis", json={"turn_id": turn}).json()["advice"]
+    # Each kept part is a real span of the reply, citing only quotes the coach marked; the rest is dropped.
+    assert advice["reply_parts"] == [{"start": 0, "end": 20, "quotes": ["Is there a trial?"]},
+                                     {"start": 21, "end": 62, "quotes": ["We keep double-booking rooms."]}]
+    assert [reply[p["start"]:p["end"]] for p in advice["reply_parts"]] == [
+        "Trials last 14 days.", "How often does the double-booking happen?"]
+
+
+def test_replaced_reply_has_no_cited_parts(monkeypatch):
+    client = TestClient(create_app())
+    session = client.post("/api/v1/sessions", json={"product": {"name": "Demo"}}).json()["session_id"]
+    turn = client.post(f"/api/v1/sessions/{session}/turns",
+                       json={"speaker": "customer", "text": "Is there a trial?"}).json()["turn_id"]
+    coach_with(monkeypatch, lambda context: {"suggested_reply": "We offer a free 90-day trial.", "findings": [
+        {"kind": "question", "observation": "Asks.", "turn_id": turn, "quote": "Is there a trial?"}],
+        "reply_basis": [{"text": "We offer a free 90-day trial.", "quotes": ["Is there a trial?"]}]})
+    advice = client.post(f"/api/v2/sessions/{session}/analysis", json={"turn_id": turn}).json()["advice"]
+    assert advice["reply_parts"] == []
+
+
+def test_neighbouring_parts_that_answer_the_same_thing_are_merged():
+    parts = [model_coaching.ReplyPart(text="Yes, I'll send it today.", quotes=["Can you send it?"]),
+             model_coaching.ReplyPart(text="Who else should see it?", quotes=["Can you send it?"])]
+    reply = "Yes, I'll send it today. Who else should see it?"
+    assert model_coaching.reply_parts(reply, parts, {"Can you send it?"}) == [
+        {"start": 0, "end": len(reply), "quotes": ["Can you send it?"]}]

@@ -133,9 +133,41 @@ function factMarked(reply) {
   parts.push(rest);
   return parts;
 }
+// The reply with each cited part numbered where it ends, matching the numbers on the customer's words.
+function citedReply(reply, parts, findings) {
+  const byQuote = new Map(findings.map(f => [f.quote, f]));
+  const out = [];
+  let cursor = 0;
+  parts.forEach((part, index) => {
+    const cited = part.quotes.map(q => byQuote.get(q)).filter(Boolean);
+    if (!cited.length || part.start < cursor) return;
+    out.push(...factMarked(reply.slice(cursor, part.start)));
+    out.push(h("span", {class: "part", tabindex: "0", "data-n": cited.map(f => f.n).join(" "), style: "--i:" + index}, [
+      ...factMarked(reply.slice(part.start, part.end)),
+      h("span", {class: "part-cites", "aria-label": "answers " + cited.map(f => "their " + (KIND[f.kind] || "point").toLowerCase()
+        + ", “" + (f.quote.length > 48 ? f.quote.slice(0, 46) + "…" : f.quote) + "”").join(" and ")},
+        cited.map(f => h("span", {class: "cite", "data-kind": f.kind, text: f.n})))]));
+    cursor = part.end;
+  });
+  out.push(...factMarked(reply.slice(cursor)));
+  return out;
+}
+// Pointing at a part of the reply lights the customer's words it answers, and the other way round.
+function linkParts(target, on) {
+  const item = target.closest?.("#reply .part, .turn mark[data-n]");
+  if (!item) return;
+  const ns = String(item.dataset.n).split(" ");
+  const pair = item.tagName === "MARK"
+    ? [...document.querySelectorAll("#reply .part")].filter(p => p.dataset.n.split(" ").some(n => ns.includes(n)))
+    : [...document.querySelectorAll(".turn mark[data-n]")].filter(m => ns.includes(m.dataset.n));
+  for (const other of [item, ...pair]) other.classList.toggle("is-linked", on);
+}
+for (const [type, on] of [["pointerover", true], ["pointerout", false], ["focusin", true], ["focusout", false]]) {
+  document.addEventListener(type, event => linkParts(event.target, on));
+}
 function draft(result, findings) {
   const reply = result.advice.suggested_reply;
-  const tone = result.sentiment.label ? " Tone of the customer's line: " + result.sentiment.label + "." : "";
+  const tone = result.sentiment.label ? " Tone of the customer’s line: " + result.sentiment.label + "." : "";
   const cites = findings.map((f, i) => h("button", {type: "button", class: flyNext ? "cite is-pending" : "cite", "data-kind": f.kind, "data-n": f.n, style: "--after:" + (findings.length - i - 1),
     "data-quote": "“" + (f.quote.length > 64 ? f.quote.slice(0, 62) + "…" : f.quote) + "”",
     "aria-label": "Show evidence " + f.n + ", " + KIND[f.kind].toLowerCase() + ": " + f.quote, text: f.n,
@@ -143,9 +175,9 @@ function draft(result, findings) {
   return h("li", {class: "turn draft" + (reply ? "" : " is-empty"), "data-speaker": "salesperson"}, [
     h("div", {class: "who"}, [h("span", {class: "role", text: "You"}), h("span", {class: "num", text: "draft"})]),
     h("div", {class: "draft-body"}, [h("div", {class: "draft-card"}, [
-      h("p", {class: "draft-kind"}, reply ? [cites.length ? "Draft reply · based on" : "Draft reply", cites.length && h("span", {class: "rests"}, cites)] : ["No reply suggested"]),
-      h("p", {class: "reply", id: "reply"}, reply ? factMarked(reply) : ["Not enough evidence for a reply yet. Ask a question rather than guess."]),
-      usedFacts(reply).length > 0 && h("p", {class: "fact-note"}, [h("span", {class: "fact-mark", "aria-hidden": "true"}), "Approved fact, quoted as written"]),
+      h("p", {class: "draft-kind"}, reply ? ["Say next", cites.length && h("span", {class: "rests"}, [h("span", {class: "rests-label", text: "Based on"}), ...cites])] : ["No reply suggested"]),
+      h("p", {class: "reply", id: "reply"}, reply ? citedReply(reply, result.advice.reply_parts || [], findings) : ["Not enough evidence for a reply yet. Ask a question rather than guess."]),
+      usedFacts(reply).length > 0 && h("p", {class: "fact-note"}, [h("span", {class: "fact-mark", "aria-hidden": "true"}), "Approved fact"]),
       result.reply_check?.status === "replaced" && h("p", {class: "fact-note", role: "note",
         text: "The model’s reply promised “" + result.reply_check.unsupported_claims.join("”, “") +
           "”, which isn’t in your approved facts, so a safe reply is shown instead. Add the fact if it’s true."}),
@@ -258,6 +290,7 @@ function render() {
   list.classList.remove("is-linking");
   list.replaceChildren(...items);
   for (const who of list.querySelectorAll('.turn[data-speaker="customer"] .who')) who.style.setProperty("--role-w", who.querySelector(".role").offsetWidth + "px");
+  clearNotes();
   layoutNotes();
   drawMap();
   follow();
@@ -461,7 +494,7 @@ async function analyze(turn) {
   if (coached) {
     const count = coached.result.advice.findings.length;
     byId("announce").textContent = (count ? count + (count === 1 ? " piece" : " pieces") + " of evidence marked. " : "No evidence marked. ") +
-      (coached.result.advice.suggested_reply ? "Draft reply ready." : "No reply suggested.");
+      (coached.result.advice.suggested_reply ? "Reply ready." : "No reply suggested.");
   }
 }
 
@@ -500,7 +533,6 @@ const syncSpecimen = () => {
   const cut = text.length > 90 ? text.slice(0, text.lastIndexOf(" ", 88)) : text;
   specFact.textContent = cut;
   byId("spec-more").textContent = cut === text ? "" : "…";
-  byId("spec-eg").hidden = !!fact;
   specFact.classList.toggle("is-sample", !fact);
 };
 byId("facts").addEventListener("input", syncSpecimen);
@@ -799,3 +831,17 @@ if (id) void run(async () => {
 });
 else byId("product").focus();
 import("/workspace/assets/tweak.js").catch(() => {});
+
+// Margin notes hang beside their turn and may run past it. The composer below never sits under one: it moves down
+// just far enough to clear the longest note.
+function clearNotes() {
+  const composer = document.querySelector(".composer");
+  if (!composer) return;
+  composer.style.marginTop = "";
+  const inners = [...document.querySelectorAll(".aside-inner")].filter(n => n.childElementCount);
+  if (!inners.length || getComputedStyle(inners[0]).position !== "absolute") return;
+  const bottom = Math.max(...inners.map(n => n.getBoundingClientRect().bottom));
+  const overlap = bottom + 24 - composer.getBoundingClientRect().top;
+  if (overlap > 0) composer.style.marginTop = parseFloat(getComputedStyle(composer).marginTop) + overlap + "px";
+}
+window.addEventListener("resize", () => clearNotes());

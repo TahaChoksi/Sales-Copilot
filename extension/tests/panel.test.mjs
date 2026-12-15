@@ -2,22 +2,15 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import vm from 'node:vm';
+import {fakeDocument} from './fake-dom.mjs';
 
 test('Meet panel preserves edits during polling and coaches only the confirmed turn', async () => {
-  const elements = new Map();
-  function el(id) {
-    if (!elements.has(id)) elements.set(id, {
-      children: [], replaceChildren(...items) {this.children = items;}, append(item) {this.children.push(item);},
-    });
-    return elements.get(id);
-  }
+  const {el, document} = fakeDocument();
   const input = {source_id: 'mic', segment_id: '1', is_final: true, text: 'Try it', speaker: null,
     start_ms: 59800, end_ms: 61400};
   let turn, poll;
   const context = vm.createContext({
-    URLSearchParams, AbortSignal, location: {search: '?session=demo'},
-    document: {getElementById: el, querySelectorAll: () => [],
-      createElement: () => ({children: [], append(...items) {this.children.push(...items);}})},
+    URLSearchParams, AbortSignal, location: {search: '?session=demo'}, document,
     window: {setInterval(fn) {poll = fn;}},
     fetch: async (url, options) => {
       let result;
@@ -42,8 +35,9 @@ test('Meet panel preserves edits during polling and coaches only the confirmed t
   const settle = () => new Promise(resolve => setImmediate(resolve));
   await settle();
   assert.equal(el('edit').value, 'Try it');
-  assert.match(el('panel-transcript').children[1].children[0].textContent, /Processed automatically/);
-  assert.equal(el('panel-transcript').children[0].children[1].textContent, 'Try it');
+  // The line being checked sits in the dock, not twice in the call so far.
+  assert.equal(el('panel-transcript').children.length, 1);
+  assert.equal(el('panel-transcript').children[0].children[0].textContent, 'You · 0:59 · Auto');
   el('edit').value = 'Can I try it?';
   el('speaker').value = 'customer';
   poll();
@@ -52,25 +46,21 @@ test('Meet panel preserves edits during polling and coaches only the confirmed t
   el('review-form').onsubmit({preventDefault() {}});
   await settle();
   assert.equal(el('review').hidden, true);
-  assert.match(el('panel-transcript').children[0].children[0].textContent, /Confirmed · Source time 0:59\.8–1:01\.4/);
-  assert.equal(el('panel-transcript').children[0].children[1].textContent, 'Can I try it?');
+  // Confirmed, the line moves up beside its coaching and isn't listed twice.
+  assert.equal(el('panel-transcript').children.some(item => item.children[1]?.textContent === 'Can I try it?'), false);
   assert.equal(el('reply').textContent, 'What would you like to try?');
-  assert.equal(el('quotes').children[0].textContent, 'Can I try it?');
+  // The quote is highlighted where it was said, numbered to match its note.
+  const mark = el('customer').children.find(child => typeof child !== 'string');
+  assert.equal(mark.textContent, 'Can I try it?');
+  assert.equal(mark.dataset.n, '1');
+  assert.equal(el('quotes').children[0].children[0].textContent, '1');
 });
 
 function panelPage(backend) {
-  const elements = new Map();
-  function el(id) {
-    if (!elements.has(id)) elements.set(id, {
-      children: [], replaceChildren(...items) {this.children = items;}, append(...items) {this.children.push(...items);},
-    });
-    return elements.get(id);
-  }
+  const {el, document} = fakeDocument();
   let poll;
   const context = vm.createContext({
-    URLSearchParams, AbortSignal, location: {search: '?session=demo'},
-    document: {getElementById: el, querySelectorAll: () => [],
-      createElement: () => ({children: [], append(...items) {this.children.push(...items);}})},
+    URLSearchParams, AbortSignal, location: {search: '?session=demo'}, document,
     window: {setInterval(fn) {poll = fn;}},
     fetch: async (url, options) => ({ok: true, json: async () => backend(url, options?.body ? JSON.parse(options.body) : undefined)}),
   });
@@ -125,7 +115,7 @@ test('a slow coaching reply never blocks review and stays with the turn that ask
   const earlier = el('panel-transcript').children.find(item => item.children[2]?.textContent === 'Show coaching');
   assert.equal(earlier.children[1].textContent, 'Is there a trial?');
   earlier.children[2].onclick();
-  assert.equal(el('coaching-for').textContent, 'Earlier customer turn');
+  assert.equal(el('coaching-for').textContent, 'Earlier turn');
   assert.equal(el('reply').textContent, 'Reply to Is there a trial?');
   el('to-latest').onclick();
   assert.equal(el('reply').textContent, 'Reply to Do exports work?');
@@ -146,7 +136,7 @@ test('reopening the panel restores coaching without asking again, until its cont
   stored = {};   // an earlier review changed this turn's context
   page.poll();
   await settle();
-  assert.equal(page.el('reply').textContent, '');
+  assert.equal(page.el('reply').textContent, 'Not coached yet.');
   assert.equal(page.el('analyze').hidden, false);
 });
 
@@ -154,12 +144,10 @@ test('the panel uses the backend the capture page passed, sending the Access log
   for (const [backend, expected] of [['https://copilot.example.com', 'https://copilot.example.com'],
     ['javascript:alert(1)', 'http://127.0.0.1:8000'], [null, 'http://127.0.0.1:8000']]) {
     const calls = [];
-    const elements = new Map();
-    const el = id => elements.get(id) ?? elements.set(id, {children: [], replaceChildren() {}, append() {}}).get(id);
+    const {el, document} = fakeDocument();
     const context = vm.createContext({
-      URLSearchParams, AbortSignal, URL,
+      URLSearchParams, AbortSignal, URL, document,
       location: {search: '?session=demo' + (backend ? '&backend=' + encodeURIComponent(backend) : '')},
-      document: {getElementById: el, querySelectorAll: () => [], createElement: () => ({append() {}})},
       window: {setInterval() {}},
       fetch: async (url, options) => {
         calls.push([url, options.credentials]);
@@ -171,4 +159,87 @@ test('the panel uses the backend the capture page passed, sending the Access log
     assert.ok(calls.length > 0 && calls.every(([url, credentials]) => url.startsWith(expected + '/') && credentials === 'include'));
     assert.equal(el('full').href, expected + '/coach?session=demo');
   }
+});
+
+test('after the session ends, lines nobody reviewed stop asking for review', async () => {
+  const segment = {source_id: 'tab', segment_id: '1', is_final: true, text: 'Send me the deck?', speaker: null,
+    start_ms: 37000, end_ms: 41000};
+  const page = panelPage(url => url.endsWith('/transcripts') ? {segments: [{segment, turn: null, reviewed_text: null}]}
+    : {status: 'ended', turns: [], coaching_by_turn: {}});
+  await settle();
+  assert.equal(page.el('panel-status').textContent, 'Session ended');
+  assert.equal(page.el('review').hidden, true);
+  const [line] = page.el('panel-transcript').children;
+  assert.equal(line.children[0].textContent, 'Unknown speaker · 0:37 · Not confirmed');
+  assert.doesNotMatch(line.className, /is-waiting/);
+});
+
+test('a panel opened without a session says so and links nowhere', async () => {
+  const {el, document} = fakeDocument();
+  const context = vm.createContext({URLSearchParams, AbortSignal, URL, document, location: {search: ''},
+    window: {setInterval() { throw Error('a panel without a session must not poll'); }},
+    fetch: async () => { throw Error('a panel without a session must not call the backend'); }});
+  vm.runInContext(readFileSync(new URL('../build/panel.js', import.meta.url), 'utf8').replace(/^export \{\};?$/m, ''), context);
+  await settle();
+  assert.equal(el('panel-status').textContent, 'No session');
+  assert.equal(el('full').hidden, true);
+});
+
+test('newer words waiting in the dock mark the reply out of date, and one tap confirms them', async () => {
+  const coached = {turn_id: 'turn-1', text: 'Is there a trial?', speaker: 'customer'};
+  const waiting = {source_id: 'tab', segment_id: '2', is_final: true, text: 'Can you send pricing?', speaker: null,
+    start_ms: 37000, end_ms: 39000};
+  const reviews = [];
+  let confirmed = null;
+  const page = panelPage((url, body) => {
+    if (url.endsWith('/transcripts')) return {segments: [
+      {segment: {source_id: 'tab', segment_id: '1', is_final: true, text: coached.text, speaker: 'customer', start_ms: 24000, end_ms: 25000},
+        turn: coached, reviewed_text: coached.text},
+      {segment: waiting, turn: confirmed, reviewed_text: confirmed?.text ?? null}]};
+    if (url.endsWith('/transcripts/review')) {
+      reviews.push(body);
+      confirmed = {turn_id: 'turn-2', text: body.text, speaker: body.speaker};
+      return {turn: confirmed};
+    }
+    if (url.endsWith('/analysis')) return result(confirmed, 'I can send it today.');
+    return {status: 'active', turns: [coached, ...confirmed ? [confirmed] : []],
+      coaching_by_turn: {'turn-1': result(coached, 'Trials last 14 days.')}};
+  });
+  await settle();
+  assert.equal(page.el('say-label').textContent, 'Say next');
+  assert.equal(page.el('stale').hidden, false);
+  assert.equal(page.el('stale').textContent, 'They said more at 0:37. Confirm it below to update.');
+  assert.match(page.el('prompter').className, /is-stale/);
+  assert.equal(page.el('edit-view').textContent, 'Can you send pricing?');
+  page.el('as-customer').onclick();
+  await settle(); await settle();
+  assert.deepEqual(reviews, [{source_id: 'tab', segment_id: '2', speaker: 'customer', text: 'Can you send pricing?'}]);
+  assert.equal(page.el('stale').hidden, true);
+  assert.equal(page.el('reply').textContent, 'I can send it today.');
+});
+
+test('the latest customer line is coached on its own, and the ended call gets a recap by kind', async () => {
+  const turn = {turn_id: 'turn-1', text: 'We need it live before the March board meeting.', speaker: 'customer'};
+  let status = 'active', asked = 0;
+  const coaching = {turn_id: 'turn-1', advice: {suggested_reply: 'Which teams go first?',
+    findings: [{kind: 'goal', quote: 'live before the March board meeting', observation: 'A deadline.'}]}};
+  const page = panelPage(url => {
+    if (url.endsWith('/transcripts')) return {segments: [{segment: {source_id: 'tab', segment_id: '1', is_final: true,
+      text: turn.text, speaker: null, start_ms: 65000, end_ms: 68000}, turn, reviewed_text: null}]};
+    if (url.endsWith('/analysis')) { asked += 1; return coaching; }
+    return {status, turns: [turn], coaching_by_turn: asked ? {'turn-1': coaching} : {}};
+  });
+  await settle(); await settle();
+  assert.equal(asked, 1);
+  assert.equal(page.el('reply').textContent, 'Which teams go first?');
+  assert.equal(page.el('recap').hidden, true);
+  status = 'ended';
+  page.poll();
+  await settle();
+  assert.equal(asked, 1);
+  assert.equal(page.el('say-label').textContent, 'Suggested reply');
+  assert.equal(page.el('recap').hidden, false);
+  const goal = page.el('recap-groups').children[0];
+  assert.equal(goal.dataset.kind, 'goal');
+  assert.equal(goal.textContent, 'Goal' + 'live before the March board meeting' + '1:05');
 });

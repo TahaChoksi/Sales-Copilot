@@ -1,71 +1,554 @@
-:root {
-  color-scheme: light dark;
-  font: 15px/1.55 system-ui, sans-serif;
-  --page: #f1f5f4;
-  --surface: #fff;
-  --subtle: #e9f2f0;
-  --ink: #132923;
-  --muted: #47615a;
-  --line: #c9d9d5;
-  --accent: #126551;
-  --accent-ink: #fff;
+/* Pitch Lens extension pages: the capture page and the Meet side panel.
+   Tokens first, copied from the web app (backend/app/ui/style.css) and kept identical by tests/tokens.test.mjs. */
+@font-face{font-family:"DM Sans";src:url(fonts/dm-sans-latin-wght-normal.woff2) format("woff2");font-weight:100 1000;font-display:swap}
+@font-face{font-family:"Source Serif 4";src:url(fonts/source-serif-4-latin-wght-normal.woff2) format("woff2");font-weight:200 900;font-display:swap}
+@font-face{font-family:"Source Serif 4";src:url(fonts/source-serif-4-latin-wght-italic.woff2) format("woff2");font-weight:200 900;font-style:italic;font-display:swap}
+@font-face{font-family:"DM Mono";src:url(fonts/dm-mono-latin-400-normal.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"DM Mono";src:url(fonts/dm-mono-latin-500-normal.woff2) format("woff2");font-weight:500;font-display:swap}
+
+:root{
+  color-scheme:light dark;
+  --paper:#f5f6f0;--paper-2:#ecefe6;--sheet:#fffffc;
+  --ink:#13302a;--ink-2:#4b6159;--ink-3:#6f827a;
+  --line:#dde3da;--line-2:#7a8e84;
+  --primary:#163b35;--primary-2:#0d2924;--on-primary:#f3faf1;
+  --brand:#163b35;--brand-stroke:#cdee93;
+  --focus:#1f7a5c;--danger:#a3352c;--danger-bg:#fbecea;--select:rgb(19 48 42/.14);
+  /* Highlighter set: a fill, an ink and a chisel-tipped stroke per kind of evidence. */
+  --hl-goal:#d3efa0;--ink-goal:#2c5410;
+  --hl-concern:#ffd5a1;--ink-concern:#7a3d00;
+  --hl-question:#cae2ff;--ink-question:#184679;
+  --hl-next_step:#e2d5ff;--ink-next_step:#4a2f8a;
+  --mark-ink:inherit;
+  --said:"Source Serif 4","Iowan Old Style",Charter,Georgia,serif;
+  --ui:"DM Sans",ui-sans-serif,system-ui,sans-serif;
+  --mono:"DM Mono",ui-monospace,Menlo,monospace;
+  --t-xs:.6875rem;--t-s:.8125rem;--t-m:.9375rem;--t-l:1.0625rem;--t-said:1.25rem;--t-reply:1.25rem;
+  --t-h1:clamp(2.25rem,1.35rem + 3vw,3.25rem);
+  --r-s:8px;--r-m:12px;--r-l:18px;--r-pill:999px;
+  --shadow:0 1px 1px rgb(19 48 42/.04),0 18px 40px -18px rgb(19 48 42/.28);
+  --ease-out:cubic-bezier(.22,1,.36,1);--ease-io:cubic-bezier(.65,0,.35,1);--ease-pop:cubic-bezier(.34,1.56,.64,1);
+  --fast:140ms;--med:240ms;--slow:420ms;
+  --page-x:clamp(16px,4vw,48px);--gutter:6.5rem;--measure:40rem;--margin:17rem;--gap:2rem;
+  --cols:var(--gutter) minmax(0,var(--measure)) var(--margin);
+  --grid-w:calc(var(--gutter) + var(--measure) + var(--margin) + 2 * var(--gap));
+  --control:36px;
 }
-@media (prefers-color-scheme: dark) {
-  :root { --page: #101b19; --surface: #182723; --subtle: #21362f; --ink: #eef8f4; --muted: #bfd4cc; --line: #3c544c; --accent: #98e3c9; --accent-ink: #102b22; }
+@media (prefers-color-scheme:dark){:root{
+  --paper:#0e1a17;--paper-2:#15261f;--sheet:#14231f;
+  --ink:#e5f0ea;--ink-2:#a3b8ae;--ink-3:#8aa197;
+  --line:#22362f;--line-2:#5a756b;
+  --primary:#cdee93;--primary-2:#dcf5ad;--on-primary:#10261f;
+  --brand:#21423a;--focus:#cdee93;--danger:#ff9d90;--danger-bg:#3b1e1a;--select:rgb(229 240 234/.18);
+  /* On dark paper the highlighter is opaque and the words take dark ink, like the real thing. */
+  --hl-goal:#c3e48b;--ink-goal:#c9eb92;
+  --hl-concern:#f2c184;--ink-concern:#f6c98f;
+  --hl-question:#a6ccf7;--ink-question:#b3d4fa;
+  --hl-next_step:#c8b7fa;--ink-next_step:#d2c4fb;
+  --mark-ink:#10221c;--mark-cite:#10221c;
+  --shadow:0 0 0 1px var(--line),0 24px 48px -20px rgb(0 0 0/.7);
+}}
+@media (pointer:coarse){:root{--control:44px}}
+/* Extension additions to the system: the prompter card (a dark slab in light mode, a raised one in dark) and the
+   red of a live recording. */
+:root{--prompt-bg:#163b35;--prompt-ink:#f3faf1;--prompt-2:#b9d1c6;--prompt-accent:#cdee93;--prompt-line:transparent;--live:#c8372d}
+@media (prefers-color-scheme:dark){:root{--prompt-bg:#2a5246;--prompt-ink:#eef7ef;--prompt-2:#a9c2b6;--prompt-line:rgb(205 238 147/.2);--live:#ff7d70}}
+
+*,*::before,*::after{box-sizing:border-box}
+html{background:var(--paper);-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 var(--t-m)/1.55 var(--ui);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+[hidden]{display:none!important}
+h1,h2,h3,p,ol,ul,dl,dd,figure,blockquote{margin:0}
+ol,ul{padding:0;list-style:none}
+a{color:inherit;text-underline-offset:3px;text-decoration-thickness:1px;border-radius:4px}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+::selection{background:var(--select)}
+.visually-hidden{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.eyebrow{display:block;font:500 var(--t-xs)/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--ink-2)}
+.hint{color:var(--ink-2);font-size:var(--t-s);line-height:1.5}
+code{font:400 .92em var(--mono)}
+
+/* Bar and brand, as in the web app */
+.bar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:16px;height:56px;padding:0 max(var(--page-x),calc((100% - 1240px) / 2 + var(--page-x)));background:var(--paper);border-bottom:1px solid var(--line)}
+.brand{display:inline-flex;align-items:center;gap:10px;font-weight:650;letter-spacing:-.01em}
+.mark{width:22px;height:22px;border-radius:6px;background:var(--brand);position:relative;flex:none}
+.mark::after{content:"";position:absolute;left:5px;right:4px;top:11.5px;height:5px;border-radius:1.5px;background:var(--brand-stroke);transform:skewX(-20deg)}
+.bar-link{margin-left:auto;display:inline-flex;align-items:center;gap:6px;height:var(--control);padding:0 2px;font:500 var(--t-s)/1 var(--ui);color:var(--ink-2);text-decoration:none}
+.bar-link:hover{color:var(--ink);text-decoration:underline}
+.bar-link::after,.out::after{content:"";width:9px;height:9px;background:currentColor;-webkit-mask:var(--i-out) center/contain no-repeat;mask:var(--i-out) center/contain no-repeat}
+:root{--i-out:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round'%3E%3Cpath d='M3.5 1.5h5v5M8.3 1.7 1.5 8.5'/%3E%3C/svg%3E")}
+
+/* Controls, as in the web app */
+button{font:600 var(--t-s)/1 var(--ui);height:var(--control);padding:0 15px;display:inline-flex;align-items:center;justify-content:center;gap:7px;border-radius:var(--r-pill);border:1px solid var(--line-2);background:var(--sheet);color:var(--ink);cursor:pointer;white-space:nowrap;transition:background-color var(--fast),border-color var(--fast),color var(--fast),transform var(--fast) var(--ease-out)}
+button:hover{background:var(--paper-2);border-color:var(--ink-3)}
+button:active{transform:scale(.97)}
+button.primary{background:var(--primary);color:var(--on-primary);border-color:transparent}
+button.primary:hover{background:var(--primary-2)}
+button.quiet{background:transparent;border-color:transparent;color:var(--ink-2);padding:0 10px;font-weight:500}
+button.quiet:hover{background:var(--paper-2);color:var(--ink)}
+button.danger{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 45%,var(--line))}
+button.danger:hover{background:var(--danger-bg);border-color:var(--danger)}
+button:disabled,button:disabled:hover,button.primary:disabled,button.danger:disabled{background:var(--paper-2);color:var(--ink-2);border:1px solid var(--line-2);opacity:.5;box-shadow:none;cursor:not-allowed;transform:none}
+label{display:block;font-weight:600;font-size:var(--t-s)}
+input,textarea,select{display:block;width:100%;margin-top:6px;font:400 var(--t-m)/1.5 var(--ui);color:var(--ink);background:var(--sheet);border:1px solid var(--line-2);border-radius:var(--r-m);padding:9px 12px;transition:border-color var(--fast)}
+textarea{resize:none;field-sizing:content;min-height:calc(2lh + 20px);max-height:14lh}
+select{appearance:none;padding-right:38px;cursor:pointer;background-image:linear-gradient(45deg,transparent calc(50% - .8px),currentColor calc(50% - .8px) calc(50% + .8px),transparent calc(50% + .8px)),linear-gradient(-45deg,transparent calc(50% - .8px),currentColor calc(50% - .8px) calc(50% + .8px),transparent calc(50% + .8px));background-position:calc(100% - 20px) 50%,calc(100% - 14px) 50%;background-size:6px 6px;background-repeat:no-repeat}
+input:focus,textarea:focus,select:focus{outline:none;border-color:var(--ink-2)}
+input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+input:disabled,textarea:disabled,select:disabled{color:var(--ink-2);background:var(--paper-2);cursor:not-allowed}
+::placeholder{color:var(--ink-3);opacity:1}
+.check{display:flex;gap:10px;align-items:flex-start;font-weight:500;font-size:var(--t-m);line-height:1.45;cursor:pointer}
+.check .hint{display:block;margin-top:2px}
+input[type=checkbox]{appearance:none;width:18px;height:18px;margin:2px 0 0;flex:none;padding:0;display:grid;place-content:center;border:1.5px solid var(--line-2);border-radius:5px;background:var(--sheet);cursor:pointer}
+input[type=checkbox]::before{content:"";width:10px;height:10px;background:var(--on-primary);clip-path:polygon(14% 52%,0 66%,38% 100%,100% 24%,86% 10%,38% 72%);transform:scale(0);transition:transform var(--fast) var(--ease-pop)}
+input[type=checkbox]:checked{background:var(--primary);border-color:var(--primary)}
+input[type=checkbox]:checked::before{transform:scale(1)}
+details>summary{cursor:pointer;list-style:none;width:fit-content;border-radius:4px}
+details>summary::-webkit-details-marker{display:none}
+.more>summary{display:inline-flex;align-items:center;gap:6px;min-height:28px;font:500 var(--t-s)/1 var(--ui);color:var(--ink-2);text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px}
+.more>summary:hover{color:var(--ink);text-decoration-color:currentColor}
+.more>summary::after{content:"";width:5px;height:5px;border:solid currentColor;border-width:0 1.4px 1.4px 0;transform:translateY(-1.5px) rotate(45deg);transition:transform var(--fast) var(--ease-out)}
+.more[open]>summary::after{transform:translateY(1.5px) rotate(-135deg)}
+.more-body{margin-top:12px;display:grid;gap:12px}
+
+/* Evidence: the web app's chisel-tipped highlighter and numbered cites */
+[data-kind=goal]{--hl:var(--hl-goal);--hl-ink:var(--ink-goal)}
+[data-kind=concern]{--hl:var(--hl-concern);--hl-ink:var(--ink-concern)}
+[data-kind=question]{--hl:var(--hl-question);--hl-ink:var(--ink-question)}
+[data-kind=next_step]{--hl:var(--hl-next_step);--hl-ink:var(--ink-next_step)}
+[data-kind=sample]{--hl:color-mix(in srgb,var(--ink) 11%,transparent);--hl-ink:var(--ink)}
+mark{color:var(--mark-ink);background:linear-gradient(100deg,transparent 0,var(--hl) .05em,var(--hl) calc(100% - .05em),transparent 100%) no-repeat 0 64%/100% 78%;padding:0;border-radius:.12em}
+.cite{display:inline-grid;place-items:center;min-width:1.55em;height:1.55em;padding:0 .3em;border-radius:var(--r-pill);font:500 var(--t-xs)/1 var(--mono);letter-spacing:0;background:var(--hl-ink);color:var(--paper);vertical-align:.15em}
+mark .cite{margin-left:.3em;vertical-align:.2em}
+@media (prefers-color-scheme:dark){
+  mark{color:#f4faef;background-image:linear-gradient(var(--hl),var(--hl)),linear-gradient(var(--hl-dark),var(--hl-dark));background-position:0 100%,0 64%;background-size:100% 2px,100% 80%;background-repeat:no-repeat}
+  [data-kind=goal]{--hl-dark:rgb(92 170 40/.24)}[data-kind=concern]{--hl-dark:rgb(210 120 30/.24)}[data-kind=question]{--hl-dark:rgb(45 120 230/.27)}[data-kind=next_step]{--hl-dark:rgb(130 80 230/.27)}[data-kind=sample]{--hl-dark:rgb(229 240 234/.16)}
+  .cite{background:var(--hl);color:#0b1a15;font-weight:600}
 }
-* { box-sizing: border-box; }
-[hidden] { display: none !important; }
-body { margin: 0; background: var(--page); color: var(--ink); }
-main { max-width: 1200px; margin: auto; padding: clamp(16px, 4vw, 48px); }
-.page-header, .section-header, .actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
-.page-header { margin-bottom: 24px; }
-.brand { display: inline-block; color: var(--accent); font-size: .86rem; font-weight: 750; letter-spacing: .04em; }
-h1, h2, p { margin: 0; }
-h1 { font-size: clamp(1.75rem, 3.3vw, 2.7rem); line-height: 1.12; letter-spacing: -.04em; }
-h2 { font-size: 1.15rem; letter-spacing: -.025em; }
-p { margin-top: 10px; }
-p:empty, ul:empty, ol:empty { display: none; }
-a { color: var(--accent); font-weight: 650; text-underline-offset: 3px; }
-.capture-layout { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 20px; align-items: start; }
-.card { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: clamp(16px, 2.5vw, 26px); }
-label { display: block; margin-top: 16px; font-weight: 650; }
-input:not([type=checkbox]), textarea, select {
-  display: block; width: 100%; margin-top: 5px; padding: 9px 10px; font: inherit; font-weight: 400;
-  color: var(--ink); background: var(--page); border: 1px solid var(--line); border-radius: 8px;
+.fact{text-decoration:underline dotted 1.5px;text-decoration-color:var(--ink-3);text-underline-offset:5px}
+.fact-note{display:flex;align-items:center;gap:8px;margin-top:8px;font:500 var(--t-xs)/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2)}
+.fact-note{align-items:baseline}
+.fact-note::before{content:"";flex:none;width:16px;border-top:1.5px dotted currentColor;transform:translateY(-.3em)}
+
+/* Status dots: idle ring, checking arc, ready tick, problem bang */
+.dot{position:relative;width:20px;height:20px;border-radius:50%;flex:none;border:1.5px solid var(--line-2);background:var(--sheet);transition:background-color var(--med),border-color var(--med)}
+.dot::before{content:"";position:absolute;inset:4px;background:var(--on-primary);clip-path:polygon(14% 52%,0 66%,38% 100%,100% 24%,86% 10%,38% 72%);transform:scale(0)}
+.is-checking>.dot{border-color:var(--line);border-top-color:var(--ink);animation:spin .8s linear infinite}
+.is-ok>.dot{background:var(--primary);border-color:var(--primary)}
+.is-ok>.dot::before{transform:scale(1);animation:pop 320ms var(--ease-pop) both}
+/* One answer settles two rows at once; their ticks land a beat apart so the check reads top to bottom. */
+#row-transcription.is-ok>.dot::before{animation-delay:110ms}
+.is-fail>.dot{border-color:var(--danger);background:var(--danger-bg)}
+.is-fail>.dot::before{content:"!";clip-path:none;background:none;inset:0;display:grid;place-content:center;font:700 12px/1 var(--ui);color:var(--danger);transform:none}
+@keyframes spin{to{transform:rotate(1turn)}}
+@keyframes pop{from{transform:scale(.4);opacity:0}}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}}
+@keyframes sweep{from{background-size:0% 78%}}
+@keyframes sweep-dark{from{background-size:0% 2px,0% 80%}}
+@keyframes appear{from{opacity:0}}
+@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--live) 45%,transparent)}100%{box-shadow:0 0 0 7px transparent}}
+
+/* ---------- Capture page: a checklist that proves the setup, then the call as it arrives ---------- */
+.capture-page main{display:grid;grid-template-columns:minmax(0,27rem) minmax(0,1fr);column-gap:clamp(40px,6vw,96px);row-gap:48px;max-width:1240px;margin:0 auto;padding:clamp(28px,5vw,56px) var(--page-x) 96px;align-items:start}
+.setup h1{margin-top:10px;font:400 clamp(2.125rem,1.6rem + 1.6vw,2.75rem)/1.08 var(--said);letter-spacing:-.025em;text-wrap:balance}
+.steps{margin-top:28px;counter-reset:step}
+.step{display:grid;grid-template-columns:24px minmax(0,1fr);column-gap:14px;padding:20px 0 22px;border-top:1px solid var(--line)}
+.step::before{counter-increment:step;content:counter(step);display:grid;place-content:center;width:22px;height:22px;margin-top:1px;border-radius:50%;background:var(--ink);color:var(--paper);font:500 var(--t-xs)/1 var(--mono)}
+.step>*{grid-column:2}
+.step h2{font:600 var(--t-l)/1.35 var(--ui);letter-spacing:-.01em}
+.step>.hint{margin-top:2px}
+.fields{display:grid;gap:16px;margin-top:16px}
+.fields .hint{font-weight:400;margin-left:6px}
+.checks{display:grid;margin-top:14px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--sheet)}
+.checks>li{display:grid;grid-template-columns:20px minmax(0,1fr);column-gap:12px;padding:13px 14px}
+.checks>li+li{border-top:1px solid var(--line)}
+.checks>li>.dot{margin-top:1px}
+.checks h3{font:600 var(--t-s)/1.5 var(--ui)}
+.checks p{font-size:var(--t-s);line-height:1.5;color:var(--ink-2);overflow-wrap:anywhere}
+.checks .result{color:var(--ink)}
+.is-fail .result{color:var(--danger)}
+.checks .more{margin-top:4px}
+.check-actions{display:flex;align-items:center;gap:12px;margin-top:14px}
+.sample{margin-top:10px;padding:12px 14px 13px;border-radius:var(--r-s);background:var(--paper);animation:rise var(--slow) var(--ease-out) both}
+.sample blockquote{font:400 var(--t-m)/1.5 var(--said);color:var(--ink)}
+.sample-reply{margin-top:3px;font:500 var(--t-m)/1.45 var(--ui);color:var(--ink);text-wrap:pretty}
+.sample.is-fresh mark{animation:sweep 560ms var(--ease-out) both;animation-delay:calc(180ms + var(--i,0) * 160ms)}
+@media (prefers-color-scheme:dark){.sample.is-fresh mark{animation-name:sweep-dark}}
+.consent-step .check{margin-top:12px}
+.go-step::before{content:"";background:none}
+.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.actions #start{height:46px;padding:0 24px;font-size:var(--t-m)}
+.go-step .hint{margin-top:10px}
+
+.call{min-width:0}
+.call-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-height:var(--control)}
+.call-head h2{font:600 var(--t-l)/1.3 var(--ui);letter-spacing:-.01em}
+.live{display:inline-flex;align-items:center;gap:8px;font:500 var(--t-s)/1 var(--mono);letter-spacing:.04em;color:var(--live)}
+.live::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--live);animation:pulse 1.6s var(--ease-out) infinite}
+.call-actions{margin-left:auto;display:flex;flex-wrap:wrap;gap:8px}
+/* Each control shows only in the phase it belongs to: stop while capturing, end once stopped. */
+.capture-page[data-phase=idle] .call-actions{display:none}
+.capture-page:not([data-phase=starting],[data-phase=capturing],[data-phase=stopping]) #stop{display:none}
+.capture-page:not([data-phase=review]) #end-session{display:none}
+#status{margin-top:14px;font:400 var(--t-l)/1.5 var(--ui);color:var(--ink);text-wrap:pretty}
+#readiness{margin-top:6px}
+.sources{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:12px;margin-top:18px}
+.source{padding:12px 14px 14px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--sheet)}
+.source b{display:block;font-weight:600;font-size:var(--t-s)}
+.source span{display:block;margin-top:1px;font-size:var(--t-s);color:var(--ink-2)}
+.meter{position:relative;height:4px;margin-top:12px;border-radius:2px;background:var(--line);overflow:hidden}
+.meter::after{content:"";position:absolute;inset:0;background:var(--ink-goal);transform-origin:left;transform:scaleX(var(--level,0));transition:transform 110ms linear}
+@media (prefers-color-scheme:dark){.meter::after{background:var(--primary)}}
+.caption{margin-top:12px;padding-top:12px;border-top:1px dashed var(--line);font:italic 400 var(--t-l)/1.5 var(--said);color:var(--ink-2)}
+.caption:empty{display:none}
+.caption::after{content:"";display:inline-block;width:2px;height:1em;margin-left:3px;vertical-align:-.12em;background:currentColor;animation:appear 1s steps(2,start) infinite}
+.empty{margin-top:22px;padding:22px 0 0;border-top:1px solid var(--line);font:italic 400 var(--t-l)/1.55 var(--said);color:var(--ink-2);text-wrap:pretty}
+
+/* The call as a script: who and when above the words; the customer in the serif voice, you in the sans */
+.script{display:grid;gap:18px;margin-top:22px}
+.script:not(:empty){padding-top:22px;border-top:1px solid var(--line)}
+.script>li{min-width:0;animation:rise var(--med) var(--ease-out) both}
+.who{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:500 var(--t-xs)/1.4 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2)}
+.tag{padding:1px 6px;border-radius:var(--r-pill);border:1px solid var(--line-2);letter-spacing:.06em}
+.tag.is-waiting{border-style:dashed;border-color:var(--ink-concern);color:var(--ink-concern)}
+.words{margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere}
+.them .words,.unknown .words{font:400 var(--t-l)/1.5 var(--said)}
+.you .words{font-size:var(--t-m);color:var(--ink-2)}
+/* The line asks who said it, inline, with the panel's two answers. */
+.review-turn{margin-top:8px}
+.review-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.review-row .ask{margin-right:4px;font:600 var(--t-s)/1.3 var(--ui);color:var(--ink-concern)}
+.review-row .chip{height:32px;padding:0 14px;font-size:var(--t-s)}
+.review-row .quiet{height:32px;padding:0 8px;font-size:var(--t-xs)}
+.review-turn .edit-words{margin-top:8px}
+@media (pointer:coarse){.review-row :is(.chip,.quiet){height:44px}}
+.suggestion{margin-top:8px;font-size:var(--t-s);line-height:1.5;color:var(--ink-2);white-space:pre-line}
+.suggestion.is-quiet{font-style:italic}
+.script>li.is-coached .words{font:400 var(--t-said)/1.55 var(--said)}
+.script mark::after{content:attr(data-n) / "";display:inline;margin:0 .1em 0 .3em;padding:.22em .5em;border-radius:var(--r-pill);font:500 var(--t-xs)/1 var(--mono);vertical-align:.12em;background:var(--hl-ink);color:var(--paper)}
+.script mark[data-kind=concern]::after,.script mark[data-kind=next_step]::after{border-radius:4px}
+.script mark[data-kind=question]::after,.script mark[data-kind=next_step]::after{outline:1.5px solid currentColor;outline-offset:-3.5px}
+@media (prefers-color-scheme:dark){.script mark::after{background:var(--hl);color:#0b1a15;font-weight:600}}
+.script>li.is-coached mark{animation:sweep 520ms var(--ease-out) both;animation-delay:calc(var(--i,0) * 140ms)}
+@media (prefers-color-scheme:dark){.script>li.is-coached mark{animation-name:sweep-dark}}
+/* The newest reply, pinned at the top of the call while the transcript scrolls under it. */
+.live-card{position:sticky;top:12px;z-index:2;margin-top:18px;border-radius:var(--r-l);animation:rise var(--slow) var(--ease-out) both}
+.live-reply{margin-top:8px;font:500 clamp(1.25rem,1.05rem + .6vw,1.5rem)/1.36 var(--ui);letter-spacing:-.014em;color:var(--prompt-ink);text-wrap:pretty}
+#live-based{display:inline-flex;align-items:center;gap:4px}
+#live-based:empty{display:none}
+#live-based>.cite:first-of-type{margin-left:3px}
+.live-card .fact-note{margin-top:10px}
+.timing{margin-top:28px;padding-top:14px;border-top:1px solid var(--line)}
+.timing ol{display:grid;gap:4px;margin-top:10px;font:400 var(--t-s)/1.5 var(--mono);color:var(--ink-2)}
+.timing>p{margin-top:10px}
+
+.capture-page[data-phase=capturing] .setup .step:not(.go-step){opacity:.6}
+.capture-page[data-phase=capturing] .setup .step:not(.go-step) :is(button,summary){pointer-events:none}
+
+@media (max-width:959px){
+  .capture-page main{grid-template-columns:minmax(0,1fr);row-gap:40px}
+  .capture-page[data-phase=idle] .call{padding-top:32px;border-top:1px solid var(--line)}
 }
-textarea { resize: vertical; }
-input[type=checkbox] { accent-color: var(--accent); inline-size: 17px; block-size: 17px; flex: none; }
-.check { display: flex; gap: 8px; align-items: start; }
-.hint { display: block; }
-.muted, .hint { color: var(--muted); font-weight: 400; font-size: .88rem; }
-details { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
-summary { cursor: pointer; font-weight: 650; }
-.consent { padding: 10px; border-radius: 8px; background: var(--subtle); }
-.actions { justify-content: flex-start; margin-top: 16px; }
-button { min-height: 40px; padding: 8px 12px; font: inherit; font-weight: 650; cursor: pointer; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); }
-button.secondary, #stop { background: var(--surface); color: var(--accent); border-color: var(--line); }
-button:disabled { color: var(--muted); background: var(--page); border-color: var(--line); cursor: default; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-#status, #panel-status { background: var(--subtle); border-radius: 8px; padding: 10px 12px; font-weight: 650; }
-#origin, #reply { overflow-wrap: anywhere; }
-.sources { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 14px; }
-.sources div { border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; }
-.sources span { display: block; color: var(--muted); font-size: .86rem; }
-.caption { color: var(--accent); font-style: italic; }
-.empty { margin-top: 16px; border: 1px dashed var(--line); border-radius: 10px; padding: 20px 14px; color: var(--muted); }
-.turns { display: grid; list-style: none; padding: 0; gap: 8px; }
-.turns li { background: var(--subtle); border-radius: 9px; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.turns li strong { font-size: .84rem; color: var(--muted); }
-.turns button { margin-top: 10px; }
-.panel { max-width: 520px; padding: 16px; }
-.panel .page-header { margin-bottom: 12px; }
-.panel h1 { font-size: 1.65rem; }
-.panel .card { margin: 12px 0; padding: 14px; }
-blockquote { margin: 10px 0; border-left: 3px solid var(--line); padding-left: 10px; overflow-wrap: anywhere; }
-#quotes { padding-left: 20px; overflow-wrap: anywhere; }
-@media (max-width: 700px) { .capture-layout { grid-template-columns: 1fr; } }
-.precheck { margin: 12px 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
-.precheck h3 { margin: 0 0 4px; font-size: 1rem; }
-.precheck dl { margin: 10px 0 0; }
-.precheck dt { font-weight: 600; font-size: .88rem; }
-.precheck dd { margin: 0 0 8px; overflow-wrap: anywhere; }
+@media (max-width:479px){
+  .bar{gap:10px}
+  .actions #start{flex:1 1 100%}
+}
+
+/* ---------- Meet side panel: the next line to say, the words it rests on, the call so far ---------- */
+.panel-page{min-height:100vh;display:flex;flex-direction:column}
+.panel-page{--px:20px}
+.panel-top{position:sticky;top:0;z-index:4;display:flex;align-items:center;gap:10px;height:48px;padding:0 var(--px);background:var(--paper);border-bottom:1px solid var(--line)}
+.panel-top .brand{font-size:var(--t-s)}
+.panel-top .mark{width:20px;height:20px;border-radius:5.5px}
+.panel-top .mark::after{left:4.5px;right:3.5px;top:10.5px;height:4.5px}
+#panel-status{margin-left:auto;font:500 .75rem/1.3 var(--ui);color:var(--ink-2);text-align:right}
+#panel-status.is-waiting{color:var(--ink-concern)}
+#panel-status.is-waiting::before{content:"";display:inline-block;width:6px;height:6px;margin-right:7px;border-radius:50%;background:currentColor;vertical-align:.12em}
+.panel-error{margin:12px var(--px) 0;padding:10px 12px;border-radius:var(--r-s);background:var(--danger-bg);color:var(--danger);font-size:var(--t-s);line-height:1.45}
+.panel-main{flex:1;display:flex;flex-direction:column;padding-bottom:12px}
+
+/* The card runs edge to edge, so its words sit on the panel's one 20px text edge. */
+.prompter{margin:0;padding:16px var(--px) 15px;border-radius:0;background:var(--prompt-bg);color:var(--prompt-ink);border:0;border-bottom:1px solid var(--prompt-line);box-shadow:0 1px 1px rgb(19 48 42/.08),0 18px 36px -22px rgb(19 48 42/.55)}
+.prompter .eyebrow{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;color:var(--prompt-accent)}
+:is(#based,#sample-based){display:inline-flex;align-items:center;gap:4px}
+:is(#based,#sample-based):empty{display:none}
+:is(#based,#sample-based)>.cite:first-of-type{margin-left:3px}
+.prompter .cite{background:var(--hl);color:#0b1a15;font-weight:600;vertical-align:0}
+#reply{margin-top:9px;font:500 clamp(1.25rem,1rem + 1.25vw,1.5rem)/1.36 var(--ui);letter-spacing:-.014em;text-wrap:pretty;overflow-wrap:anywhere}
+#reply.is-quiet{font:400 var(--t-l)/1.5 var(--ui);color:var(--prompt-2);letter-spacing:0}
+.prompter .fact{text-decoration-color:var(--prompt-accent)}
+.prompter .fact-note{color:var(--prompt-2)}
+#reply-note{margin-top:10px;padding-top:10px;border-top:1px solid rgb(243 250 241/.14);font-size:var(--t-s);line-height:1.45;color:var(--prompt-2)}
+.prompter-actions{display:flex;align-items:center;gap:8px;margin-top:14px}
+.prompter-actions:not(:has(button:not([hidden]))){display:none}
+.prompter button{height:40px;padding:0 16px;background:var(--prompt-ink);color:var(--prompt-bg);border-color:transparent}
+/* The standard focus green disappears on the dark card, so focus takes the card's lime there. */
+.prompter :focus-visible{outline-color:var(--prompt-accent)}
+.prompter button:hover{background:#fff;border-color:transparent}
+.prompter button.ghost{background:transparent;color:var(--prompt-ink);border-color:rgb(243 250 241/.32)}
+.prompter button.ghost:hover{background:rgb(243 250 241/.08)}
+.prompter .meta{margin-left:auto;font:500 var(--t-xs)/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--prompt-2)}
+.prompter.is-loading #reply{color:var(--prompt-2);font-weight:400;font-size:var(--t-l);min-height:calc(3 * 1.36 * clamp(1.25rem,1rem + 1.25vw,1.5rem) + 46px);padding-bottom:3.4em;background:linear-gradient(rgb(243 250 241/.1),rgb(243 250 241/.1)) no-repeat 0 calc(100% - 2.3em)/86% .55em,linear-gradient(rgb(243 250 241/.1),rgb(243 250 241/.1)) no-repeat 0 calc(100% - .9em)/58% .55em}
+.prompter.is-loading #reply::after{content:"";display:inline-block;width:2.2em;height:.5em;margin-left:.35em;vertical-align:.05em;background:radial-gradient(circle,var(--prompt-accent) 40%,transparent 45%) 0 50%/.7em .7em repeat-x;mask:linear-gradient(90deg,#000 30%,transparent 0) 0 0/300% 100%;animation:dots 1.2s steps(3) infinite}
+@keyframes dots{to{mask-position:-300% 0}}
+/* Evidence, then advice: each mark sweeps and its number pops into "based on", then the reply rises. */
+.prompter.is-fresh #reply,.prompter.is-fresh .fact-note,.prompter.is-fresh .prompter-actions{animation:rise var(--slow) var(--ease-out) both;animation-delay:calc(var(--n,1) * 110ms + 170ms)}
+.prompter.is-fresh .eyebrow .cite{animation:pop 360ms var(--ease-pop) both;animation-delay:calc(360ms + var(--i,0) * 140ms)}
+.prompter.is-fresh .based-label{animation:fade var(--med) var(--ease-out) both;animation-delay:300ms}
+@keyframes fade{from{opacity:0}}
+
+.said-block{padding:18px var(--px) 0}
+.said-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px}
+.said-head #to-latest{margin-left:auto;height:28px;padding:0 10px;font-size:var(--t-xs)}
+#customer{margin-top:6px;font:400 var(--t-l)/1.55 var(--said);text-wrap:pretty;overflow-wrap:anywhere}
+#customer mark::after,#sample-line mark::after{content:attr(data-n) / "";display:inline;margin:0 .1em 0 .3em;padding:.22em .5em;border-radius:var(--r-pill);font:500 var(--t-xs)/1 var(--mono);vertical-align:.12em;-webkit-box-decoration-break:clone;box-decoration-break:clone;background:var(--hl-ink);color:var(--paper)}
+@media (prefers-color-scheme:dark){#customer mark::after,#sample-line mark::after{background:var(--hl);color:#0b1a15;font-weight:600}}
+.said-block.is-fresh mark{animation:sweep 520ms var(--ease-out) both;animation-delay:calc(var(--i,0) * 140ms)}
+.said-block.is-fresh mark::after{animation:pop 320ms var(--ease-pop) both;animation-delay:calc(360ms + var(--i,0) * 140ms)}
+@media (prefers-color-scheme:dark){.said-block.is-fresh mark{animation-name:sweep-dark}}
+:is(#quotes,#sample-notes){display:grid;gap:12px;margin-top:14px}
+:is(#quotes,#sample-notes)>li{position:relative;padding-left:28px;font-size:var(--t-s);line-height:1.45}
+:is(#quotes,#sample-notes) .cite{position:absolute;left:0;top:.05em}
+:is(#quotes,#sample-notes) .kind{display:block;font:500 var(--t-xs)/1.4 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--hl-ink)}
+:is(#quotes,#sample-notes) q{display:block;margin-top:2px;font:400 var(--t-s)/1.45 var(--said);color:var(--hl-ink)}
+:is(#quotes,#sample-notes) .why{display:block;margin-top:2px}
+.said-block.is-fresh #quotes>li{animation:rise var(--med) var(--ease-out) both;animation-delay:calc(420ms + var(--i,0) * 90ms)}
+
+.history{padding:26px var(--px) 8px}
+.history h2{margin-bottom:12px}
+#panel-empty{font:italic 400 var(--t-m)/1.5 var(--said);color:var(--ink-2)}
+#panel-transcript{display:grid;gap:14px}
+#panel-transcript>li{padding-left:12px;border-left:2px solid transparent}
+#panel-transcript>li.is-shown{border-left-color:var(--ink)}
+#panel-transcript>li.is-waiting{border-left:2px dashed var(--ink-concern)}
+#panel-transcript .words{font-size:var(--t-m)}
+#panel-transcript .them .words,#panel-transcript>li.them .words{font-size:var(--t-m)}
+#panel-transcript .who,.script .who{font:500 .75rem/1.4 var(--ui);letter-spacing:0;text-transform:none}
+#panel-transcript button{margin-top:6px;height:28px;padding:0 11px;font-size:var(--t-xs)}
+.panel-foot{padding:10px var(--px) 16px}
+.panel-foot a{display:inline-flex;align-items:center;gap:6px;font:500 var(--t-s)/1 var(--ui);color:var(--ink-2);text-decoration:none;min-height:32px}
+.panel-foot a:hover{color:var(--ink);text-decoration:underline}
+
+.dock{position:sticky;bottom:0;z-index:4;margin-top:auto;padding:12px var(--px) 14px;background:var(--sheet);border-top:1px solid var(--line);box-shadow:0 -16px 32px -24px rgb(19 48 42/.5);transition:transform var(--med) var(--ease-out),opacity var(--med)}
+@starting-style{.dock{transform:translateY(24px);opacity:0}}
+.dock-head{display:flex;align-items:baseline;gap:8px}
+.dock-head #review-count{margin-left:auto}
+.dock textarea{margin-top:8px;font:400 var(--t-m)/1.5 var(--said);min-height:calc(2lh + 20px);max-height:9lh}
+.dock-row{display:flex;align-items:center;gap:8px;margin-top:10px}
+@media (prefers-color-scheme:dark){.dock{box-shadow:0 -1px 0 var(--line),0 -18px 36px -20px rgb(0 0 0/.6)}}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:1ms!important;animation-delay:0ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}
+  .live::before{animation:none}
+}
+
+/* Newer words are waiting: the reply dims and says why, until the line is confirmed. */
+.stale{margin-top:10px;font-size:var(--t-s);line-height:1.4;color:var(--prompt-accent)}
+/* Stepped back by colour, not opacity, so it keeps its contrast on the dark card in both themes. */
+/* One solid colour, no opacity: it steps back but stays above 4.5:1 on the card in both themes. */
+.prompter.is-stale :is(#reply,.live-reply){color:var(--prompt-2);font-weight:400;transition:color var(--med)}
+/* Out of date leads the card: a marked first row, read before the reply. */
+.prompter .stale{display:flex;align-items:baseline;gap:8px;margin:8px 0 0;padding:7px 10px;border-radius:var(--r-s);background:rgb(243 250 241/.1);font-weight:600;color:var(--prompt-accent)}
+.prompter .stale::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:currentColor;transform:translateY(-1px)}
+.prompter.is-stale .fact{text-decoration-color:var(--prompt-2)}
+/* The dock asks one question with two answers; the words are shown, and edited only if they're wrong. */
+.dock-head h2{font:600 var(--t-s)/1.3 var(--ui)}
+.dock-time{font:500 .75rem/1.3 var(--mono);color:var(--ink-2)}
+#review-time{margin-left:2px}
+.dock-words{margin-top:6px;font:400 var(--t-m)/1.45 var(--said);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.dock .chip{flex:1 1 0;height:40px;gap:8px;font-size:var(--t-s)}
+.dock .chip kbd{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:5px;border:1px solid var(--line-2);font:500 10px/1 var(--mono);color:var(--ink-2)}
+.dock #as-customer{background:var(--primary);color:var(--on-primary);border-color:transparent}
+.dock #as-customer kbd{border-color:color-mix(in srgb,var(--on-primary) 45%,transparent);color:var(--on-primary)}
+.dock #edit-toggle{flex:none;height:40px;padding:0 8px;font-size:var(--t-xs)}
+@media (pointer:coarse){.dock .chip kbd{display:none}.dock .chip,.dock #edit-toggle{height:44px}}
+/* Kinds differ in shape as well as colour: concerns and next steps are square, questions and next steps are ringed. */
+.cite[data-kind=concern],[data-kind=concern]>.cite,.cite[data-kind=next_step],[data-kind=next_step]>.cite,
+:is(#customer,#sample-line) mark[data-kind=concern]::after,:is(#customer,#sample-line) mark[data-kind=next_step]::after{border-radius:4px}
+.cite[data-kind=question],[data-kind=question]>.cite,.cite[data-kind=next_step],[data-kind=next_step]>.cite,
+:is(#customer,#sample-line) mark[data-kind=question]::after,:is(#customer,#sample-line) mark[data-kind=next_step]::after{outline:1.5px solid currentColor;outline-offset:-3.5px}
+.cite.cite:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+
+/* ---------- Capture page once a call starts: the setup folds to one line and the call takes the page ---------- */
+.setup-summary{display:none}
+.capture-page:not([data-phase=idle]) main{grid-template-columns:minmax(0,1fr);max-width:880px;row-gap:32px}
+.capture-page:not([data-phase=idle]) .setup>:is(.eyebrow,h1){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.capture-page:not([data-phase=idle]) .setup-summary{display:flex;align-items:center;gap:12px;min-height:48px;padding:6px 6px 6px 16px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--sheet);font-size:var(--t-s);line-height:1.4;color:var(--ink-2)}
+#show-setup{margin-left:auto;flex:none;height:36px;padding:0 12px;font-size:var(--t-s)}
+.capture-page:not([data-phase=idle]):not(.setup-open) .steps{display:none}
+.capture-page:not([data-phase=idle]) .steps{margin-top:8px}
+.capture-page:not([data-phase=idle]) .call-head h2{font:400 clamp(1.875rem,1.5rem + 1.2vw,2.5rem)/1.1 var(--said);letter-spacing:-.022em}
+/* After the call the next move is to end the session, so that's the filled button. */
+/* End session leads only once nothing is left to confirm; until then the line waiting is the next step. */
+.capture-page[data-phase=review] .call:not(:has(.review-row)) #end-session:not(:disabled){background:var(--primary);color:var(--on-primary);border-color:transparent}
+.capture-page[data-phase=review] #start:not(:disabled){background:var(--sheet);color:var(--ink);border-color:var(--line-2)}
+.end-confirm{margin-top:14px;padding:14px 16px;border:1px solid var(--ink-concern);border-left-width:4px;border-radius:var(--r-m);background:var(--sheet);animation:rise var(--med) var(--ease-out) both}
+.end-confirm>p:first-child{font-size:var(--t-m);line-height:1.5;text-wrap:pretty}
+.end-confirm-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+
+/* The rehearsal draws coaching the way the Meet panel does: the line, its notes, then the card to read from. */
+.sample .notes{margin-top:12px}
+.sample .sample-card{margin:14px 0 0;padding:13px 14px 14px}
+.sample-card .sample-reply{margin-top:7px;font:500 var(--t-l)/1.4 var(--ui);letter-spacing:-.01em;color:var(--prompt-ink)}
+.sample-card .fact-note{margin-top:10px}
+.sample>.hint{margin-top:10px}
+.sample.is-fresh mark::after{animation:pop 320ms var(--ease-pop) both;animation-delay:calc(400ms + var(--i,0) * 160ms)}
+.sample.is-fresh .notes>li{animation:rise var(--med) var(--ease-out) both;animation-delay:calc(480ms + var(--i,0) * 90ms)}
+.sample.is-fresh .sample-card{animation:rise var(--slow) var(--ease-out) both;animation-delay:560ms}
+
+/* The end-of-call recap: what the customer revealed, by kind, in their words. */
+.recap{margin:22px var(--px) 0;padding-top:18px;border-top:1px solid var(--line)}
+.recap>h2{font:400 var(--t-l)/1.3 var(--said);letter-spacing:-.015em}
+#recap-groups{display:grid;gap:16px;margin-top:14px}
+.recap-group .kind{display:flex;align-items:center;gap:8px;font:600 .75rem/1.3 var(--ui);color:var(--hl-ink)}
+.recap-group .kind::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--hl)}
+.recap-group[data-kind=concern] .kind::before,.recap-group[data-kind=next_step] .kind::before{border-radius:2px}
+.recap-group[data-kind=question] .kind::before,.recap-group[data-kind=next_step] .kind::before{box-shadow:inset 0 0 0 1.5px var(--hl-ink)}
+.recap-group ul{display:grid;gap:6px;margin-top:6px}
+.recap-group li{display:flex;align-items:baseline;gap:10px;font:400 var(--t-m)/1.45 var(--said)}
+.recap-group q{flex:1;quotes:"“" "”"}
+.recap-group .when{flex:none;font:500 .75rem/1 var(--mono);color:var(--ink-2)}
+.recap-group:nth-child(n){animation:rise var(--med) var(--ease-out) both}
+
+/* Glance type: panel labels at 12px, notes at 14px. */
+.panel-page .eyebrow{font-size:.75rem}
+.panel-page #quotes>li{font-size:.875rem}
+.panel-page #quotes q{font-size:.875rem}
+.prompter button.ghost#copy{opacity:.85}
+@media (prefers-color-scheme:dark){
+  /* On dark the ring needs a hollow centre to read against the fill colours. */
+  .recap-group[data-kind=question] .kind::before,.recap-group[data-kind=next_step] .kind::before{background:transparent;box-shadow:inset 0 0 0 2px var(--hl-ink)}
+}
+/* On the capture page the card stays a card: rounded and inset, unlike the panel's edge-to-edge band. */
+.capture-page{--px:18px}
+.capture-page .prompter{border-radius:var(--r-l);border:1px solid var(--prompt-line)}
+/* After capture stops the meters have nothing to show. */
+.capture-page:is([data-phase=review],[data-phase=ended]) .sources{display:none}
+/* The rehearsal in the call column: flat, no box inside a box. */
+.sample{padding:0;background:transparent;border-radius:0}
+.rehearsal{margin-top:22px;padding-top:20px;border-top:1px solid var(--line)}
+.rehearsal .sample{margin-top:12px}
+.rehearsal #sample-line{font-size:var(--t-said);line-height:1.55}
+.capture-page:not([data-phase=idle]) .rehearsal{display:none}
+/* Only the card's words fade in; the card itself arrives at full colour. */
+.sample.is-fresh .sample-card{animation:none}
+.sample.is-fresh .sample-card>*{animation:rise var(--slow) var(--ease-out) both;animation-delay:560ms}
+/* The faded example shown before the first customer line. */
+.ghost{margin:0 0 6px;pointer-events:none;user-select:none}
+.ghost>:not(.ghost-label){opacity:.45}
+/* The label stays at full contrast, so the example is never mistaken for a real call. */
+.ghost-label{padding:12px var(--px) 8px;font:600 .75rem/1.3 var(--ui);color:var(--ink-2)}
+.ghost-reply{margin-top:8px;font:500 1.25rem/1.36 var(--ui);letter-spacing:-.014em}
+.ghost-said{padding:16px var(--px) 0;font:400 var(--t-l)/1.55 var(--said)}
+/* While setting up on a wide page, the call column stays in view, so the rehearsal lands where the rep is looking. */
+@media (min-width:960px){.capture-page[data-phase=idle] .call{position:sticky;top:80px}}
+
+/* Labels wrap as whole phrases: never a separator dot alone at a line's start or end. */
+.prompter .eyebrow>span,#said-time,.said-head .eyebrow>span{white-space:nowrap}
+:is(#based,#sample-based,#live-based){flex-wrap:nowrap}
+/* Until the reply's words land, the skeleton stays, so the card is never an empty slab. */
+.prompter.is-fresh{position:relative}
+.prompter.is-fresh::before{content:"";position:absolute;left:var(--px);right:var(--px);top:46px;height:3.2em;pointer-events:none;
+  background:linear-gradient(rgb(243 250 241/.1),rgb(243 250 241/.1)) no-repeat 0 .4em/86% .55em,linear-gradient(rgb(243 250 241/.1),rgb(243 250 241/.1)) no-repeat 0 1.8em/58% .55em;
+  animation:gone 180ms linear both;animation-delay:calc(var(--n,1) * 110ms + 170ms)}
+@keyframes gone{to{opacity:0}}
+/* The rehearsal arrives like the panel: the figure never fades as a whole, and its card holds a skeleton until the words land. */
+.sample{animation:none}
+.sample.is-fresh .sample-card{position:relative}
+.sample.is-fresh .sample-card>*{animation-delay:420ms}
+.sample.is-fresh .sample-card::before{content:"";position:absolute;left:var(--px);right:var(--px);top:42px;height:2.6em;pointer-events:none;
+  background:linear-gradient(rgb(243 250 241/.1),rgb(243 250 241/.1)) no-repeat 0 .4em/86% .55em,linear-gradient(rgb(243 250 241/.1),rgb(243 250 241/.1)) no-repeat 0 1.8em/58% .55em;
+  animation:gone 160ms linear 420ms both}
+/* One loading state: the skeleton. "Getting coaching…" stays for screen readers only. */
+.prompter.is-loading #reply{color:transparent}
+.prompter.is-loading #reply::after{display:none}
+/* "Based on" is set off by a hairline instead of a dot, so a wrap never strands a separator. */
+.prompter .eyebrow>span+span:not(:empty){padding-left:9px;border-left:1px solid color-mix(in srgb,currentColor 45%,transparent)}
+.check-actions+.sample,#precheck-results+.sample{margin-top:14px}
+.sample .sample-card .eyebrow{font-size:.75rem}
+
+/* Live on a wide page: the transcript reads down the left, the reply and meters hold a rail on the right. */
+@media (min-width:1280px){
+  .capture-page:not([data-phase=idle]) main{max-width:1240px}
+  /* The rail only exists while it has something in it: the meters while capturing, or a reply. */
+  .capture-page[data-phase=capturing] .call,.capture-page:not([data-phase=idle]) .call:has(#live-card:not([hidden])){
+    display:grid;grid-template-columns:minmax(0,1fr) 22rem;column-gap:48px;align-items:start}
+  .capture-page:not([data-phase=idle]) .call>*{grid-column:1}
+  .capture-page:not([data-phase=idle]) .call>:is(.call-head,#status){grid-column:1/-1}
+  .capture-page:not([data-phase=idle]) .call>.rail{grid-column:2;grid-row:3/span 30;position:sticky;top:80px;align-self:start}
+  .capture-page:not([data-phase=idle]) .rail .sources{grid-template-columns:1fr;margin-top:12px}
+  .capture-page:not([data-phase=idle]) .rail .live-card{margin-top:0}
+}
+
+/* The example keeps the card's real colour inside a dashed frame; only the customer's words are faded. */
+.ghost{margin:12px;border:1.5px dashed var(--line-2);border-radius:var(--r-l);overflow:hidden}
+.ghost>:not(.ghost-label){opacity:1}
+.ghost .prompter{border-radius:0}
+.ghost-said{padding:14px var(--px) 16px;color:var(--ink-2)}
+
+/* Copy: the evidence lights up once in reading order. Anticipation in the lift, follow-through in the settle. */
+/* An underline, not a ring, so a phrase that wraps still reads as one piece. */
+#customer mark.is-traced{text-decoration:underline 3px transparent;text-underline-offset:5px;text-decoration-skip-ink:none;animation:trace 900ms var(--ease-out) both;animation-delay:calc(var(--i,0) * 140ms)}
+#based .cite.is-traced{animation:trace-cite 600ms var(--ease-pop,var(--ease-out)) both;animation-delay:calc(var(--i,0) * 140ms + 80ms)}
+@keyframes trace{0%{opacity:.35;text-decoration-color:transparent}30%{opacity:1;text-decoration-color:var(--trace,currentColor)}75%{opacity:1;text-decoration-color:var(--trace,currentColor)}100%{opacity:1;text-decoration-color:transparent}}
+@keyframes trace-cite{0%{transform:scale(1)}30%{transform:scale(1.4)}60%{transform:scale(.92)}100%{transform:scale(1)}}
+#customer mark[data-kind=goal]{--trace:var(--ink-goal)}#customer mark[data-kind=concern]{--trace:var(--ink-concern)}
+#customer mark[data-kind=question]{--trace:var(--ink-question)}#customer mark[data-kind=next_step]{--trace:var(--ink-next_step)}
+/* Before the check, the wide call column shows what's coming instead of standing empty; the rehearsal replaces it. */
+.call-example{display:none}
+@media (min-width:960px){
+  .capture-page[data-phase=idle] .call:not(:has(#rehearsal:not([hidden]))) .call-example{display:block;margin:22px 0 0}
+  .capture-page[data-phase=idle] .sources{display:none}
+}
+.call-example .ghost-said{padding:14px var(--px) 14px}
+.capture-page .call-example .prompter{border-radius:0}
+/* Panel with no session: one clear next step. */
+#start-actions{margin-top:16px}
+/* Checks not yet run read as pending, not as radio buttons waiting for a click. */
+.checks li:not(.is-ok,.is-fail,.is-checking)>.dot{border-style:dashed}
+@media (pointer:coarse){.prompter button{height:44px}}
+/* Small inline controls keep their look but get a full-size hit area. */
+:is(#edit-toggle,.review-row button.quiet,.review-row .link){position:relative}
+:is(#edit-toggle,.review-row button.quiet,.review-row .link)::after{content:"";position:absolute;inset:50% auto auto 50%;width:max(100%,44px);height:44px;transform:translate(-50%,-50%)}
+.call:has(#live-card:not([hidden])) .is-answered>.suggestion{display:none}
+/* Wherever the rehearsal lands it says what it is; in the call column the section heading already does. */
+.sample-tag{margin:0 0 8px}
+#rehearsal-slot .sample-tag{display:none}
+
+/* Cited reply: each part carries the numbers of the words it answers, right where it ends. */
+.part{border-radius:.2em;outline:none;transition:background-color 420ms var(--ease-out),text-decoration-color 420ms var(--ease-out)}
+.part-cites{display:inline-flex;gap:3px;margin-left:.3em;vertical-align:.18em;white-space:nowrap}
+.part-cites .cite{font-size:.75rem;min-width:1.65em;height:1.65em}
+/* The cites now sit in the reply, so the header row only names the card. */
+.prompter:has(.part) :is(#based,#live-based,#sample-based){display:none}
+/* Pointing at either half lights the pair: the reply part and the customer's words. */
+/* Hover speaks the same colour as Copy: the source's highlighter. */
+.part.is-linked,.part:focus-visible{background:color-mix(in srgb,var(--hl,#cdee93) 40%,transparent);box-shadow:0 0 0 3px color-mix(in srgb,var(--hl,#cdee93) 40%,transparent)}
+#customer mark.is-linked{text-decoration:underline 3px var(--trace,currentColor);text-underline-offset:5px;text-decoration-skip-ink:none}
+/* Copy: part by part, the reply and the words it answers light together. */
+.part.is-traced{text-decoration:underline 3px transparent;text-underline-offset:5px;text-decoration-skip-ink:none;animation:trace-part 520ms var(--ease-out) both;animation-delay:calc(var(--i,0) * 220ms)}
+#customer mark.is-traced{animation-delay:calc(var(--i,0) * 220ms)}
+@keyframes trace-part{0%{background-color:transparent;text-decoration-color:transparent}35%,100%{background-color:color-mix(in srgb,var(--hl,#cdee93) 45%,transparent);text-decoration-color:var(--hl,#cdee93)}}
+.part.is-traced .cite{animation:trace-cite 600ms var(--ease-out) both;animation-delay:calc(var(--i,0) * 220ms + 80ms)}
+/* After the call the recap replaces the per-line notes, so it sits right under the words it came from. */
+body[data-ended=true] #quotes{display:none}
+body[data-ended=true] .recap{margin-top:10px}
+/* While Copy traces, the rest of the line steps back so only the words being answered stand out. */
+#customer{transition:color 240ms var(--ease-out)}
+#customer.is-tracing{color:color-mix(in srgb,var(--ink) 38%,transparent)}
+/* Fit the reply, the whole line with its notes, and the dock in a 360x780 panel: on short panels the dock
+   tightens to its quote (two lines) and one row of choices, and the card trims its padding. */
+@media (max-height:900px){
+  .dock{padding:9px var(--px) 10px}
+  .dock-words{-webkit-line-clamp:2;margin-top:3px}
+  .dock-row{margin-top:8px}
+  .dock .chip,.dock #edit-toggle{height:36px}
+  .prompter .stale{margin-top:6px;padding:5px 9px}
+  .prompter-actions{margin-top:10px}
+}
+/* Badges big enough to tell a square from a ring at a glance. */
+.cite{font-size:.75rem;font-weight:600;min-width:1.7em;height:1.7em}
+.part-cites .cite{font-size:.75rem;min-width:1.7em;height:1.7em}
+#customer.is-tracing mark:not(.is-traced){opacity:.35;transition:opacity 240ms var(--ease-out)}
+/* Waiting for newer words: the numbers step back with the reply, not just the words. */
+.prompter.is-stale .part-cites .cite{filter:saturate(.45);opacity:.75}
