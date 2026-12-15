@@ -11,7 +11,10 @@ declare const chrome: {
       set(values: Record<string, unknown>): Promise<void>;
     };
   };
-  permissions: {request(permissions: {origins: string[]}): Promise<boolean>};
+  permissions: {
+    request(permissions: {origins: string[]}): Promise<boolean>;
+    contains(permissions: {origins: string[]}): Promise<boolean>;
+  };
   sidePanel: {
     setOptions(options: {tabId: number; path?: string; enabled: boolean}): Promise<void>;
     open(options: {tabId: number}): Promise<void>;

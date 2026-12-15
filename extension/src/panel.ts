@@ -56,9 +56,32 @@ function node(tag: string, className: string, ...children: (Node | string)[]): H
   return item;
 }
 
+// A hosted backend sits behind Cloudflare Access: say what to do when Chrome's permission for its host is missing, or
+// when Access answers instead of the API (a redirect to its login page, a 401 or 403, or that page's HTML).
+const hosted = origin !== "http://127.0.0.1:8000";
+async function hostAllowed(): Promise<boolean> {
+  try { return await chrome.permissions.contains({origins: [origin + "/*"]}); }
+  catch { return true; } // No permissions API (tests): the request itself says what's wrong.
+}
+function signInNeeded(response: Response): boolean {
+  if (response.type === "opaqueredirect" || response.status === 401 || response.status === 403) return true;
+  if (response.redirected && response.url && !response.url.startsWith(origin + "/")) return true;
+  return /text\/html/i.test(response.headers?.get("content-type") ?? "");
+}
+
 async function request(url: string, body?: object) {
+  const host = origin.replace(/^https:\/\//, "");
+  if (hosted && !await hostAllowed()) {
+    throw Error(`Chrome hasn't allowed this extension to reach ${host}. On the capture page, open Change address, `
+      + "select Save address and choose Allow when Chrome asks.");
+  }
   const response = await fetch(url, {signal: AbortSignal.timeout(body ? 100000 : 5000), credentials: "include",
+    ...(hosted ? {redirect: "manual" as RequestRedirect} : {}),
     ...(body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {})});
+  if (hosted && signInNeeded(response)) {
+    throw Error(`Your Cloudflare Access sign-in for ${host} is missing or has expired. Open ${origin}/ in a Chrome tab, `
+      + "sign in, then reopen this panel.");
+  }
   if (!response.ok) {
     const detail = (await response.json()).detail;
     throw Error(typeof detail === "string" ? detail : "The session request failed.");
