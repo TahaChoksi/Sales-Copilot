@@ -200,6 +200,12 @@ class SessionStore:
                 self._changed.pop(session_id, None)
             return sorted(expired)
 
+    def ping_storage(self) -> None:
+        """Raise unless the session database answers; under the lock, since requests share its connection."""
+        if self._db is not None:
+            with self._lock:
+                self._db.ping()
+
     @contextmanager
     def _changing(self):
         with self._lock:

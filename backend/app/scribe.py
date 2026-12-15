@@ -7,13 +7,35 @@ from urllib.parse import urlencode
 
 from fastapi import WebSocket, WebSocketDisconnect
 
-from app.audio import AudioBuffer, FRAME_BYTES
+from app.audio import AudioBuffer, FRAME_BYTES, MessageLimit
 from app.speech_schemas import AudioStart, TimedWord, TranscriptSegment
 from app.store import ClosedSession, MissingSession, SessionStore, TranscriptConflict
 
 
 class ScribeError(Exception):
     """An actionable provider error code, with no provider text or audio data."""
+
+
+class CaptureClosed(Exception):
+    """Ends one capture socket with an error event and a close code and reason the client can act on."""
+
+    def __init__(self, code: str, close: int, reason: str):
+        super().__init__(code)
+        self.code, self.close, self.reason = code, close, reason
+
+
+# Close codes: 1008 the client broke the protocol or the session is unusable; 1011 Scribe refused the stream
+# and retrying will not help; 1013 retry with a new capture socket (and a new source_id) on the same session.
+# A Scribe failure never ends or changes the session: committed segments stay, only uncommitted audio is lost.
+RESUME = "the session is kept, reconnect with a new source_id"
+PROVIDER_CLOSES = {
+    "auth_error": (1011, "Scribe rejected the API key"),
+    "quota_exceeded": (1011, "Scribe quota exceeded"),
+    "unaccepted_terms": (1011, "Scribe terms not accepted"),
+    "rate_limited": (1013, "Scribe rate limited; " + RESUME),
+    "session_time_limit_exceeded": (1013, "Scribe session time limit; " + RESUME),
+    "unexpected_response": (1011, "Unexpected Scribe response; " + RESUME),
+}
 
 
 def check_provider_event(event):
@@ -23,24 +45,45 @@ def check_provider_event(event):
         raise ScribeError(kind)
 
 
+async def provider_event(upstream) -> dict:
+    try:
+        event = json.loads(await upstream.recv())
+    except ValueError:
+        raise ScribeError("unexpected_response") from None
+    if not isinstance(event, dict):
+        raise ScribeError("unexpected_response")
+    check_provider_event(event)
+    return event
+
+
 def connect_scribe(url, key):
     from websockets.asyncio.client import connect
     return connect(url, additional_headers={"xi-api-key": key}, open_timeout=8)
 
 
+async def close_capture(socket: WebSocket, code: str, close: int, reason: str) -> None:
+    # The client may already be gone; there is nobody left to tell then.
+    try:
+        await socket.send_json({"type": "error", "code": code, "message": reason})
+        await socket.close(code=close, reason=reason)
+    except Exception:
+        pass
+
+
 async def stream_scribe(socket: WebSocket, session_id: str, store: SessionStore, origin: str | None):
+    from websockets.exceptions import ConnectionClosed, WebSocketException
+
     if socket.headers.get("origin") and socket.headers["origin"] != origin:
-        await socket.close(code=1008)
+        await socket.close(code=1008, reason="Unapproved capture origin")
         return
     await socket.accept()
+    ready = False
     try:
         store.check_active(session_id)
         start = AudioStart.model_validate_json(await socket.receive_text())
         key = os.getenv("ELEVENLABS_API_KEY")
         if not key:
-            await socket.send_json({"type": "error", "code": "scribe_key_missing"})
-            await socket.close(code=1013)
-            return
+            raise CaptureClosed("scribe_key_missing", 1013, "Set ELEVENLABS_API_KEY on the backend")
         store.open_audio_source(session_id, start.source_id)
         params = {"model_id": "scribe_v3_live", "audio_format": "pcm_16000", "language_code": "en",
                   "commit_strategy": "manual", "include_timestamps": "true",
@@ -50,23 +93,29 @@ async def stream_scribe(socket: WebSocket, session_id: str, store: SessionStore,
             params["keyterms"] = terms
         url = "wss://api.elevenlabs.io/v1/speech-to-text/realtime?" + urlencode(params, doseq=True)
         async with connect_scribe(url, key) as upstream:
-            first = json.loads(await asyncio.wait_for(upstream.recv(), 8))
-            check_provider_event(first)
+            first = await asyncio.wait_for(provider_event(upstream), 8)
             if first.get("message_type") != "session_started":
-                raise ValueError("Scribe rejected session")
+                raise ScribeError("unexpected_response")
             await socket.send_json({"type": "audio_ready", "frame_bytes": FRAME_BYTES, "sample_rate": 16000})
+            ready = True
             await relay(socket, upstream, session_id, store, start)
+    except CaptureClosed as exc:
+        await close_capture(socket, exc.code, exc.close, exc.reason)
     except ScribeError as exc:
-        await socket.send_json({"type": "error", "code": "scribe_" + str(exc)})
-        await socket.close(code=1011)
+        await close_capture(socket, "scribe_" + str(exc), *PROVIDER_CLOSES[str(exc)])
     except WebSocketDisconnect:
         return
     except (ValueError, MissingSession, ClosedSession, TranscriptConflict):
-        await socket.send_json({"type": "error", "code": "scribe_session_failed"})
-        await socket.close(code=1008)
+        await close_capture(socket, "scribe_session_failed", 1008, "Invalid capture message or session unavailable")
+    except TimeoutError:
+        await close_capture(socket, "scribe_timeout", 1013, "Scribe did not answer in time; " + RESUME)
+    except (ConnectionClosed, WebSocketException, OSError):
+        if ready:
+            await close_capture(socket, "scribe_disconnected", 1013, "Scribe disconnected; " + RESUME)
+        else:
+            await close_capture(socket, "scribe_unavailable", 1013, "Could not reach Scribe; retry")
     except Exception:
-        await socket.send_json({"type": "error", "code": "scribe_unavailable"})
-        await socket.close(code=1011)
+        await close_capture(socket, "scribe_unavailable", 1011, "Transcription relay failed; " + RESUME)
 
 
 async def relay(socket, upstream, session_id, store, start):
@@ -87,10 +136,13 @@ async def relay(socket, upstream, session_id, store, start):
                                         "audio_base_64": base64.b64encode(pcm).decode(), "commit": commit}))
 
     async def capture():
+        limit = MessageLimit()
         while True:
             event = await socket.receive()
             if event["type"] == "websocket.disconnect":
                 raise WebSocketDisconnect()
+            if violation := limit.check(event):
+                raise CaptureClosed(violation[0], 1008, violation[1])
             store.check_active(session_id)
             pcm = event.get("bytes")
             if pcm is None:
@@ -113,8 +165,7 @@ async def relay(socket, upstream, session_id, store, start):
         nonlocal pending
         timed = redaction = None
         while True:
-            event = json.loads(await upstream.recv())
-            check_provider_event(event)
+            event = await provider_event(upstream)
             kind = event.get("message_type")
             store.check_active(session_id)
             if kind == "partial_transcript":
@@ -133,15 +184,15 @@ async def relay(socket, upstream, session_id, store, start):
             elif kind == "committed_transcript_with_timestamps" and not event["text"].strip():
                 continue  # Empty commits were acknowledged by the plain final.
             elif kind != "committed_transcript":
-                raise ValueError("Unexpected Scribe response")
+                raise ScribeError("unexpected_response")
             if not pending:
-                raise ValueError("Unexpected Scribe response")
+                raise ScribeError("unexpected_response")
             redacted = None
             if kind != "committed_transcript":
                 if timed is None or redaction is None:
                     continue
                 if timed["text"] != redaction["text"]:
-                    raise ValueError("Mismatched committed transcripts")
+                    raise ScribeError("unexpected_response")  # Mismatched committed transcripts.
                 event, redacted = timed, redaction["redacted_text"]
                 timed = redaction = None
             begin, end = pending
