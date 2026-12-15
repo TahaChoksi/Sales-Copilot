@@ -1,0 +1,22 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="base.css">
+<style>
+body{padding:0 16px 16px}
+.top{position:sticky;top:0;background:var(--paper);display:flex;align-items:center;gap:8px;height:48px;border-bottom:1px solid var(--line);font-weight:650;font-size:var(--t-s);margin:0 -16px;padding:0 16px}
+.top span:last-child{margin-left:auto;font:500 var(--t-xs) var(--mono);color:var(--ink-2);letter-spacing:.06em}
+.turn{display:grid;grid-template-columns:44px 1fr;gap:4px 10px;margin-top:16px}
+.who{font:500 var(--t-xs)/1.9 var(--mono);color:var(--ink-2);letter-spacing:.06em;text-align:right}
+.turn .said{font-size:1.0625rem;line-height:1.5}.turn.you p{color:var(--ink-2);font-size:var(--t-s);line-height:1.5}
+.turn.old mark{background:none;box-shadow:inset 0 -2px 0 var(--hl-concern)}
+.draft{grid-column:2;background:var(--sheet);border:1px solid var(--line);border-radius:var(--r-m);padding:12px;box-shadow:var(--shadow);margin-top:6px}
+.draft p{font:500 1.0625rem/1.4 var(--ui);margin-top:6px}
+.review{grid-column:2;border:1.5px dashed var(--line-2);border-radius:var(--r-m);padding:10px 12px}
+.review p{font-size:var(--t-m)}.review .row{display:flex;gap:8px;margin-top:10px}.review .row button:last-child{margin-left:auto}
+</style></head><body>
+<div class="top"><span class="mark"></span>Roomwise<span>1 TO CONFIRM</span></div>
+<div class="turn you"><span class="who">YOU<br>0:02</span><p>Thanks for joining. Can you walk me through how rooms get booked today?</p></div>
+<div class="turn old"><span class="who">THEM<br>0:08</span><p class="said">Honestly it's a shared spreadsheet. <mark>It's out of date by lunchtime</mark> and <mark>we keep double-booking the big room.</mark></p></div>
+<div class="turn you"><span class="who">YOU<br>0:18</span><p>That's a common one. What happens when two teams turn up for the same room?</p></div>
+<div class="turn"><span class="who">THEM<br>0:24</span><p class="said">Someone ends up in the kitchen. <mark data-k="goal">We want that to stop by January.</mark> <mark data-k="question">Is there a trial we could run with one team first?</mark></p>
+<div class="draft"><p class="eyebrow">Draft reply · based on <span class="n" data-k="goal">1</span> <span class="n" data-k="question">2</span></p><p><span class="fact">Trials last 14 days.</span> Which team would you want to start with?</p></div></div>
+<div class="turn"><span class="who">THEM<br>0:37</span><div class="review"><p class="eyebrow">Check before coaching</p><p class="said">Can you send me something I can share with our office manager?</p><div class="row"><button>Customer ▾</button><button class="primary">Confirm</button></div></div></div>
+</body></html>
