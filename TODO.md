@@ -33,10 +33,10 @@ The working list for the backend, the Chrome extension and the hosting. UI resty
 
 ## Chrome extension
 
-- [ ] Reconnect the capture WebSocket with backoff when the connection drops mid-call
-- [ ] Surface clear errors when a hosted backend's host permission or Access login is missing
-- [ ] Keep the type check strict and clean, and run it in CI
-- [ ] Add tests for reconnect, stop-during-reconnect and the background worker
+- [x] Reconnect the capture WebSocket with backoff when the connection drops mid-call
+- [x] Surface clear errors when a hosted backend's host permission or Access login is missing
+- [x] Keep the type check strict and clean, and run it in CI
+- [x] Add tests for reconnect, stop-during-reconnect and the background worker
 
 ## Needs Taha
 
