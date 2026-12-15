@@ -340,3 +340,20 @@ Still open:
 - On the capture page, numbering restarts per line, and the 1920px width is unused.
 - Social Impact: consent and privacy are only stated on the setup page.
 - The real-model check of reply parts hasn't been run.
+
+### After round 9: the open items
+
+- **Consent and privacy while recording:** the call column shows "Recording with everyone's agreement." with where
+  the audio goes (ElevenLabs Scribe, or this computer) and where final lines and facts go for coaching, read from the
+  readiness check with model ids left out. It shows only while starting, capturing or stopping. The Meet panel keeps
+  one line under its header while the session is live: "Everyone agreed to this recording. Audio goes to ElevenLabs
+  to be transcribed." (or "is transcribed on this computer"), read from the lines' Scribe ids, else from the capture
+  page. Tested.
+- **Capture page numbering:** marks are numbered across the call in the order lines are coached, so the second
+  coached line continues from the first, and the pinned card's cites use the same numbers. Tested.
+- **/baseline:** laid out on the coaching page's sheet: the same padding and columns, the call and forms in the
+  measure column, Coaching and Session notes in the margin beside it (under it below 1100px, one column on phones).
+  The setup uses the coaching page's product-name and approved-facts fields.
+- **Real-model check of reply parts:** `backend/examples/evaluate_reply_parts.py` coaches eight fictional calls with
+  today's instruction and with the reply_basis sentences removed, reports how cleanly the parts split, and writes the
+  replies side by side. Not yet run: it needs an Anthropic API key.
