@@ -8,7 +8,7 @@ WORKDIR /app
 # Dependencies first, so code changes don't reinstall them.
 COPY pyproject.toml README.md ./
 COPY backend/app/__init__.py backend/app/__init__.py
-RUN pip install .
+RUN pip install ".[postgres]"
 
 COPY backend/ backend/
 COPY ml/signal_classifier/comparison_v1.json ml/signal_classifier/
