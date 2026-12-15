@@ -209,6 +209,18 @@ test('a passing Scribe failure reconnects instead of stopping capture', async ()
   assert.deepEqual(page.pending().map(timer => timer.ms), [1000]);
 });
 
+for (const code of ['scribe_disconnected', 'scribe_timeout', 'scribe_rate_limited']) {
+  test(`a ${code} error followed by 1013 reconnects`, async () => {
+    const page = capturePage();
+    const {socket, track} = await page.start();
+    socket.onmessage({data: JSON.stringify({type: 'error', code})});
+    socket.drop(1013);
+    await settle();
+    assert.equal(track.stopped, false);
+    assert.deepEqual(page.pending().map(timer => timer.ms), [5000]);
+  });
+}
+
 test('no reconnect after the rep stops capture', async () => {
   const page = capturePage();
   const {socket} = await page.start();
