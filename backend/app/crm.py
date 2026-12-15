@@ -8,19 +8,26 @@ Every item in the record points at a reviewed customer turn and quotes it exactl
 without a quote behind it, so the record can be audited line by line, the same rule the live coaching uses.
 
 Delivery is opt-in. Without SALES_COPILOT_CRM_WEBHOOK the record is only returned. With it, the record of an
-ended call is POSTed as JSON to that URL (for example a HubSpot or Salesforce workflow, Zapier or n8n), with an
-Idempotency-Key header so a retried push cannot create a second activity.
+ended call is POSTed as JSON to that URL (for example a HubSpot or Salesforce workflow, Zapier or n8n). The post
+runs after the response, so a slow CRM never holds up the rep or the agent ending the call; transient failures
+are retried briefly, and every post carries an Idempotency-Key that is the same for every post about one call,
+so a receiver can drop duplicates. A call already queued or sent is not posted again unless resend is asked for.
 """
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
+import logging
 import os
+import threading
+import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException
 
 from app.model_coaching import current_coaching_by_turn
 from app.schemas import BuyingSignal, SessionView, Speaker, StrictModel
@@ -28,6 +35,11 @@ from app.store import MissingSession, SessionStore
 
 SCHEMA = "pitch-lens.crm-update.v1"
 WEBHOOK_TIMEOUT_SECONDS = 10
+# Waits before the second and third attempts. Short and bounded: the record is still there to resend by hand.
+RETRY_DELAYS = (1.0, 4.0)
+MAX_RETRY_AFTER = 10.0
+LOOPBACK = {"localhost", "127.0.0.1", "::1"}
+log = logging.getLogger(__name__)
 
 # The latest clear signal decides the outcome: what the customer said last matters more than earlier warmth.
 OUTCOMES = {
@@ -114,8 +126,9 @@ def build_record(session: SessionView, coaching: dict[str, dict]) -> dict:
     }
 
 
-def idempotency_key(record: dict) -> str:
-    return hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
+def idempotency_key(session_id: str) -> str:
+    """The same for every post about one call, so a receiver can drop duplicates even if the record changed."""
+    return hashlib.sha256(f"{SCHEMA}:{session_id}".encode()).hexdigest()
 
 
 def webhook() -> str | None:
@@ -123,33 +136,117 @@ def webhook() -> str | None:
     if not url:
         return None
     parts = urlsplit(url)
-    if parts.scheme != "https" and parts.hostname not in {"localhost", "127.0.0.1"}:
+    # urllib also opens file: and ftp: URLs, so the scheme is checked, not just the host.
+    if not (parts.scheme == "https" or (parts.scheme == "http" and parts.hostname in LOOPBACK)):
         raise HTTPException(503, "SALES_COPILOT_CRM_WEBHOOK must be an https URL, so call records are encrypted in transit.")
     return url
 
 
+class _NoRedirects(urllib.request.HTTPRedirectHandler):
+    # urllib would follow a redirect with the bearer token to any host, and turn the POST into a GET.
+    def redirect_request(self, *_args, **_kwargs):
+        return None
+
+
+_opener = urllib.request.build_opener(_NoRedirects)
+
+
+def _transient(status: int) -> bool:
+    return status == 429 or status >= 500
+
+
 def deliver(url: str, record: dict) -> dict:
-    headers = {"Content-Type": "application/json", "Idempotency-Key": idempotency_key(record),
-               "User-Agent": "pitch-lens-crm/1"}
+    """POST the record, retrying connection errors, 5xx and 429; any other refusal is final.
+
+    Only the webhook's host is logged: the URL path of a Zapier or n8n hook is itself a secret, as is the token."""
+    key = idempotency_key(record["session_id"])
+    headers = {"Content-Type": "application/json", "Idempotency-Key": key, "User-Agent": "pitch-lens-crm/1"}
     token = os.getenv("SALES_COPILOT_CRM_WEBHOOK_TOKEN")
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    request = urllib.request.Request(url, data=json.dumps(record).encode(), headers=headers, method="POST")
-    try:
-        with urllib.request.urlopen(request, timeout=WEBHOOK_TIMEOUT_SECONDS) as response:
-            return {"status": "sent", "http_status": response.status, "idempotency_key": headers["Idempotency-Key"]}
-    except urllib.error.HTTPError as exc:
-        raise HTTPException(502, f"The CRM webhook refused the update (HTTP {exc.code}).") from None
-    except (OSError, ValueError):
-        raise HTTPException(502, "Could not reach the CRM webhook. Retry; the same Idempotency-Key is sent.") from None
+    body, host = json.dumps(record).encode(), urlsplit(url).hostname
+    attempts = len(RETRY_DELAYS) + 1
+    for attempt in range(1, attempts + 1):
+        request = urllib.request.Request(url, data=body, headers=headers, method="POST")
+        wait = RETRY_DELAYS[attempt - 1] if attempt < attempts else 0.0
+        try:
+            with _opener.open(request, timeout=WEBHOOK_TIMEOUT_SECONDS) as response:
+                return {"status": "sent", "http_status": response.status, "attempts": attempt, "idempotency_key": key}
+        except urllib.error.HTTPError as exc:
+            exc.close()
+            failure = {"status": "failed", "http_status": exc.code, "attempts": attempt, "idempotency_key": key,
+                       "message": f"The CRM webhook refused the update (HTTP {exc.code})."}
+            if not _transient(exc.code):
+                log.warning("CRM webhook at %s refused session %s with HTTP %s; not retrying",
+                            host, record["session_id"], exc.code)
+                return failure
+            retry_after = exc.headers.get("Retry-After", "") if exc.headers else ""
+            if retry_after.strip().isdigit():
+                wait = max(wait, min(float(retry_after), MAX_RETRY_AFTER))
+            reason = f"HTTP {exc.code}"
+        except (OSError, http.client.HTTPException) as exc:  # URLError, timeouts, resets, bad status lines
+            failure = {"status": "failed", "http_status": None, "attempts": attempt, "idempotency_key": key,
+                       "message": "Could not reach the CRM webhook."}
+            reason = type(exc).__name__
+        except ValueError:
+            log.warning("CRM webhook URL for %s is not valid; not retrying", host)
+            return {"status": "failed", "http_status": None, "attempts": attempt, "idempotency_key": key,
+                    "message": "SALES_COPILOT_CRM_WEBHOOK is not a valid URL."}
+        if attempt < attempts:
+            log.info("CRM webhook at %s failed for session %s (%s); retry %d in %.1fs",
+                     host, record["session_id"], reason, attempt, wait)
+            time.sleep(wait)
+    log.warning("CRM webhook at %s failed for session %s after %d attempts (%s)",
+                host, record["session_id"], attempts, reason)
+    return failure
+
+
+class Deliveries:
+    """The last delivery of each call, so a repeated push does not post the same call twice.
+
+    Kept in memory: after a restart a call can be posted once more, and the stable Idempotency-Key lets the
+    receiver drop that duplicate."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._state: dict[str, dict] = {}
+
+    def get(self, session_id: str) -> dict | None:
+        with self._lock:
+            state = self._state.get(session_id)
+            return dict(state) if state else None
+
+    def claim(self, session_id: str, resend: bool) -> dict | None:
+        """Mark the call queued and return None, or return the delivery that makes a new post unnecessary.
+
+        A failed delivery may be retried freely; a queued one is never doubled, even with resend."""
+        with self._lock:
+            state = self._state.get(session_id)
+            if state and (state["status"] == "queued" or (state["status"] == "sent" and not resend)):
+                return dict(state)
+            self._state[session_id] = {"status": "queued", "idempotency_key": idempotency_key(session_id),
+                                       "queued_at": datetime.now(timezone.utc).isoformat()}
+            return None
+
+    def run(self, url: str, record: dict) -> None:
+        try:
+            result = deliver(url, record)
+        except Exception:  # a background task has no caller to report to, so never leave the call "queued"
+            log.exception("CRM delivery for session %s crashed", record["session_id"])
+            result = {"status": "failed", "idempotency_key": idempotency_key(record["session_id"]),
+                      "message": "Delivery failed unexpectedly."}
+        with self._lock:
+            self._state[record["session_id"]] = {**result, "finished_at": datetime.now(timezone.utc).isoformat()}
 
 
 class Push(StrictModel):
     deliver: bool = False
+    resend: bool = False  # post again even though this call was already sent
 
 
 def crm_router(store: SessionStore) -> APIRouter:
     router = APIRouter(prefix="/api/v2/sessions")
+    deliveries = Deliveries()
 
     def record_for(session_id: str) -> dict:
         try:
@@ -160,19 +257,25 @@ def crm_router(store: SessionStore) -> APIRouter:
 
     @router.get("/{session_id}/crm-update")
     def preview(session_id: str):
-        return {"record": record_for(session_id), "delivery": {"status": "preview"}}
+        """The record, and the call's last delivery if it was pushed (poll this after a push)."""
+        return {"record": record_for(session_id), "delivery": deliveries.get(session_id) or {"status": "preview"}}
 
     @router.post("/{session_id}/crm-update")
-    def push(session_id: str, request: Push | None = None):
+    def push(session_id: str, background: BackgroundTasks, request: Push | None = None):
         record = record_for(session_id)
         if not (request and request.deliver):
-            return {"record": record, "delivery": {"status": "preview"}}
+            return {"record": record, "delivery": deliveries.get(session_id) or {"status": "preview"}}
         if record["call_status"] != "ended":
             raise HTTPException(409, "End the call before sending its CRM update, so the record is final.")
         url = webhook()
         if url is None:
             return {"record": record, "delivery": {"status": "not_configured",
                     "message": "Set SALES_COPILOT_CRM_WEBHOOK to send updates to your CRM."}}
-        return {"record": record, "delivery": deliver(url, record)}
+        earlier = deliveries.claim(session_id, request.resend)
+        if earlier is not None:
+            return {"record": record, "delivery": {**earlier, "duplicate": True}}
+        # Starlette runs a sync background task in its thread pool after the response is sent.
+        background.add_task(deliveries.run, url, record)
+        return {"record": record, "delivery": deliveries.get(session_id)}
 
     return router
