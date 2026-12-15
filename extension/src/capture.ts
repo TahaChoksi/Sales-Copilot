@@ -28,14 +28,38 @@ async function loadBackend(): Promise<void> {
     // No extension storage (tests): stay on the local backend.
   }
 }
+// A hosted backend sits behind Cloudflare Access. Without Chrome's permission for its host, or with the Access login
+// missing or expired, requests fail in ways that look like an outage; these errors say what to do instead.
+class AccessError extends Error {}
+const permissionMessage = () => `Chrome hasn't allowed this extension to reach ${new URL(API).host}. `
+  + "Open Change address, select Save address and choose Allow when Chrome asks.";
+const signInMessage = () => `Your Cloudflare Access sign-in for ${new URL(API).host} is missing or has expired. `
+  + `Select Sign in to Pitch Lens under Change address (or open ${API}/ in a Chrome tab), sign in, then try again.`;
+// Access answers a missing or expired login with a redirect to its login page (opaque, since requests don't follow
+// it), a 401 or 403, or that page's HTML, where the API always answers JSON.
+function signInNeeded(response: Response, origin: string): boolean {
+  if (response.type === "opaqueredirect" || response.status === 401 || response.status === 403) return true;
+  if (response.redirected && response.url && !response.url.startsWith(origin + "/")) return true;
+  return /text\/html/i.test(response.headers?.get("content-type") ?? "");
+}
+async function hostAllowed(): Promise<boolean> {
+  try { return await chrome.permissions.contains({origins: [API + "/*"]}); }
+  catch { return true; } // No permissions API (tests): the request itself says what's wrong.
+}
 // Every request carries the Cloudflare Access login cookie when the backend is hosted.
 async function call(path: string, init: RequestInit = {}): Promise<Response> {
   await backendReady;
-  return fetch(API + path, {credentials: "include", ...init});
+  if (API === LOCAL_API) return fetch(API + path, {credentials: "include", ...init});
+  if (!await hostAllowed()) throw new AccessError(permissionMessage());
+  const response = await fetch(API + path, {credentials: "include", redirect: "manual", ...init});
+  if (signInNeeded(response, API)) throw new AccessError(signInMessage());
+  return response;
 }
 const unreachable = () => API === LOCAL_API
   ? "Can't reach Pitch Lens on this computer. Start it on port 8000, or set your hosted address under Change address."
-  : `Can't reach ${API}. Open it in a Chrome tab to sign in, then check again.`;
+  : `Can't reach ${API}. If it's running, your Cloudflare Access sign-in may have expired: open it in a Chrome tab to sign in, then check again.`;
+// The access error's own instructions when there is one, otherwise the fallback.
+const explain = (error: unknown, fallback: string) => error instanceof AccessError ? error.message : fallback;
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const form = $<HTMLFormElement>("capture-form");
 const statusElement = $("status");
@@ -184,7 +208,7 @@ async function checkReadiness(): Promise<void> {
     extension_origin: location.origin});
   let response;
   try { response = await call("/api/v2/capture/readiness?" + query, {signal: AbortSignal.timeout(5000)}); }
-  catch { throw Error(unreachable()); }
+  catch (error) { throw Error(explain(error, unreachable())); }
   if (!response.ok) throw Error(response.status === 403 ? unreachable() : "Update and restart the backend, then retry capture.");
   const {blockers, warnings, data_flow} = await response.json();
   $("readiness").textContent = warnings.join(" ");
@@ -305,9 +329,10 @@ function showTranscript(data: RecordEvent, label: string): {item: HTMLElement; w
         if (isScribe && reviewed.turn && speaker === "customer") {
           coachLine(item, transcript, reviewed.turn, reviewSessionId, data.segment.start_ms ?? 0);
         }
-      }).catch(() => {
+      }).catch((error: unknown) => {
         chips.forEach(chip => { chip.disabled = false; });
-        statusElement.textContent = "Review could not be applied. The session may have ended or this transcript was already analysed.";
+        statusElement.textContent = explain(error,
+          "Review could not be applied. The session may have ended or this transcript was already analysed.");
       });
     };
     chips.forEach(chip => { chip.onclick = () => confirmAs(chip.dataset.speaker!); });
@@ -333,7 +358,9 @@ function coachLine(item: HTMLElement, words: HTMLElement, turn: {turn_id: string
   item.append(note);
   void post(`/api/v2/sessions/${reviewSessionId}/analysis`, {turn_id: turn.turn_id}, 100000).then(result => {
     showCoaching(item, words, turn, result.advice as Advice, order, start, note);
-  }).catch(() => { note.textContent = "Coaching didn't answer. Coach this line again in the Meet panel."; });
+  }).catch((error: unknown) => {
+    note.textContent = explain(error, "Coaching didn't answer. Coach this line again in the Meet panel.");
+  });
 }
 type Advice = {suggested_reply: string | null; findings: SampleFinding[]; reply_parts?: ReplyPart[]};
 type ReplyPart = {start: number; end: number; quotes: string[]};
@@ -719,9 +746,9 @@ async function endSession(discardPendingReviews: boolean): Promise<void> {
     response = await call(`/api/v1/sessions/${sessionId}/end`, {method: "POST",
       headers: {"Content-Type": "application/json"}, signal: AbortSignal.timeout(10000),
       body: JSON.stringify({discard_pending_reviews: discardPendingReviews})});
-  } catch {
+  } catch (error) {
     endButton.disabled = false;
-    statusElement.textContent = "Could not end the session. Check the local server.";
+    statusElement.textContent = explain(error, "Could not end the session. Check the local server.");
     return;
   }
   if (response.status === 409) {
@@ -772,8 +799,8 @@ $("panel").addEventListener("click", () => {
 
 window.addEventListener("DOMContentLoaded", () => {
   startButton.disabled = true;
-  void restoreSession().then(() => { startButton.disabled = false; }).catch(() => {
-    statusElement.textContent = "Could not restore the previous session. Start the backend and reload this page.";
+  void restoreSession().then(() => { startButton.disabled = false; }).catch((error: unknown) => {
+    statusElement.textContent = explain(error, "Could not restore the previous session. Start the backend and reload this page.");
   });
 });
 
@@ -932,7 +959,7 @@ async function preCallCheck(): Promise<void> {
     const query = new URLSearchParams({provider: $<HTMLSelectElement>("provider").value, extension_origin: location.origin});
     let response: Response;
     try { response = await call("/api/v2/capture/readiness?" + query, {signal: AbortSignal.timeout(5000)}); }
-    catch { row("connection", "is-fail", unreachable()); return; }
+    catch (error) { row("connection", "is-fail", explain(error, unreachable())); return; }
     if (!response.ok) {
       row("connection", "is-fail", response.status === 403 ? unreachable() : "This Pitch Lens is out of date. Update and restart it, then check again.");
       return;
@@ -959,7 +986,8 @@ async function preCallCheck(): Promise<void> {
         ...(own ? {headers: {"Content-Type": "application/json"}, body: JSON.stringify({product: {name: product, facts}})} : {})});
     }
     catch (error) {
-      row("coaching", "is-fail", error instanceof Error && error.name === "TimeoutError"
+      row("coaching", "is-fail", error instanceof AccessError ? "Not ready. " + error.message
+        : error instanceof Error && error.name === "TimeoutError"
         ? "Not ready. No answer within 100 s." : "Not ready. The connection dropped while the model was answering.");
       return;
     }
