@@ -15,6 +15,7 @@ tested exactly. An embedding ranker can replace `KnowledgeBase.search` behind th
 """
 from __future__ import annotations
 
+import logging
 import math
 import os
 import re
@@ -30,6 +31,10 @@ from app.claims import fact_spans
 SUFFIXES = (".md", ".markdown", ".txt")
 MAX_PASSAGE = 300  # the same limit as a typed product fact
 MAX_FILES = 500
+# A pricing page or FAQ is a few kilobytes. Anything far larger is likely an export or a mistake, and reading it
+# on every coaching request would stall the server.
+MAX_FILE_BYTES = 1_000_000
+MAX_TOTAL_BYTES = 20_000_000
 TOP_K = 5
 K1, B = 1.2, 0.75
 
@@ -38,9 +43,11 @@ did do does doing for from had has have having how i if in into is it its just m
 once only or other our out over own same so some such than that the their them then there these they this
 to too under until up very was we were what when where which while who why will with would you your""".split())
 WORD = re.compile(r"[a-z0-9]+(?:'[a-z]+)?")
-SENTENCE = re.compile(r"[^.!?\n]+[.!?]?")
+# A sentence ends at . ! or ? followed by a space or the end of the line, so "$8.50" and "roomwise.com" stay whole.
+SENTENCE = re.compile(r"(?:[^.!?]|[.!?](?=\S))+[.!?]*")
 HEADING = re.compile(r"^#{1,6}\s+(.+?)\s*#*$")
 LIST_MARK = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
+log = logging.getLogger(__name__)
 
 
 def stem(word: str) -> str:
@@ -101,12 +108,33 @@ class KnowledgeBase:
 
     @classmethod
     def from_directory(cls, directory: Path) -> KnowledgeBase:
+        """Every readable document in the folder; a file that cannot be used is skipped with a warning."""
         if not directory.is_dir():
             raise FileNotFoundError(directory)
-        files = sorted(p for p in directory.rglob("*") if p.suffix.lower() in SUFFIXES and p.is_file())[:MAX_FILES]
-        passages = []
-        for path in files:
-            passages += split_document(path.relative_to(directory).as_posix(), path.read_text(errors="replace"))
+        passages, total = [], 0
+        for path, size in documents(directory):
+            name = path.relative_to(directory).as_posix()
+            if size > MAX_FILE_BYTES:
+                log.warning("Skipping knowledge file %s: %d bytes is over the %d byte limit", name, size, MAX_FILE_BYTES)
+                continue
+            if total + size > MAX_TOTAL_BYTES:
+                log.warning("Skipping knowledge file %s: the folder is over the %d byte limit", name, MAX_TOTAL_BYTES)
+                continue
+            try:
+                with path.open("rb") as file:
+                    data = file.read(MAX_FILE_BYTES + 1)  # bounded even if the file grew since it was listed
+                # Strict decoding: a garbled passage could be quoted to a customer as an approved fact.
+                body = data.decode("utf-8-sig")
+            except (OSError, UnicodeDecodeError) as exc:
+                log.warning("Skipping knowledge file %s: %s", name, type(exc).__name__)
+                continue
+            if len(data) > MAX_FILE_BYTES:
+                log.warning("Skipping knowledge file %s: it grew past the %d byte limit", name, MAX_FILE_BYTES)
+                continue
+            total += size
+            passages += split_document(name, body)
+        if not passages:
+            log.warning("The knowledge folder %s has no usable passages", directory)
         return cls(passages)
 
     @property
@@ -130,6 +158,33 @@ class KnowledgeBase:
         return [(self.passages[index], score) for score, index in scored[:k]]
 
 
+def documents(directory: Path) -> list[tuple[Path, int]]:
+    """The folder's document files and their sizes, in a stable order, up to MAX_FILES.
+
+    A symlink is followed only if it resolves inside the folder, so a link cannot publish another file on the
+    machine as approved product knowledge. Files that vanish or cannot be stat'ed are skipped."""
+    root = directory.resolve()
+    found = []
+    for path in sorted(directory.rglob("*")):
+        if path.suffix.lower() not in SUFFIXES:
+            continue
+        try:
+            real = path.resolve(strict=True)
+            if not real.is_relative_to(root):
+                log.warning("Skipping knowledge file %s: it links outside the knowledge folder", path)
+                continue
+            stat = real.stat()
+        except (OSError, RuntimeError):  # dangling link, permission denied, symlink loop
+            log.warning("Skipping knowledge file %s: it cannot be read", path)
+            continue
+        if path.is_file():
+            found.append((path, stat.st_size))
+        if len(found) == MAX_FILES:
+            log.warning("Only the first %d files in the knowledge folder are used", MAX_FILES)
+            break
+    return found
+
+
 @lru_cache(maxsize=4)
 def _load(directory: str, stamp: tuple) -> KnowledgeBase:
     return KnowledgeBase.from_directory(Path(directory))
@@ -141,10 +196,15 @@ def configured() -> KnowledgeBase | None:
     if not directory:
         return None
     root = Path(directory)
+    if not root.is_dir():
+        log.warning("SALES_COPILOT_KNOWLEDGE_DIR %s is not a folder; coaching runs without product knowledge", root)
+        return None
     try:
-        stamp = tuple(sorted((str(p), p.stat().st_mtime_ns) for p in root.rglob("*") if p.suffix.lower() in SUFFIXES))
+        # Size as well as mtime, because a quick edit can keep the same coarse mtime on some filesystems.
+        stamp = tuple((str(p), size, p.stat().st_mtime_ns) for p, size in documents(root))
         return _load(directory, stamp)
-    except OSError:
+    except OSError as exc:
+        log.warning("Could not read the knowledge folder %s: %s", root, type(exc).__name__)
         return None
 
 
