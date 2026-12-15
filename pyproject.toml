@@ -22,6 +22,7 @@ speech = [
     "av>=11,<19",  # faster-whisper 1.2 uses the pre-19 decoder API.
     "numpy>=2,<3",
 ]
+postgres = ["psycopg[binary]>=3.2,<4"]  # Only when SALES_COPILOT_SESSIONS_DB is a Postgres URL.
 dev = [
     "pytest>=8,<10",
     "httpx>=0.27,<1.0",

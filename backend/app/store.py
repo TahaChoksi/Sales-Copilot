@@ -1,10 +1,15 @@
-"""In-memory session store. Sessions disappear when the server restarts.
+"""Session store: live sessions in memory, written through to a database when one is configured.
 
-This is intentionally not a production datastore and has no user authentication.
+Without SALES_COPILOT_SESSIONS_DB, sessions disappear when the server restarts. With it, every change is
+saved before the call that made it returns, and sessions are reloaded on first use after a restart.
+Run one server process per database: each process keeps its own in-memory copy. There is no user
+authentication.
 """
 
 from __future__ import annotations
 
+import json
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -15,6 +20,7 @@ from app.audio import FRAME_MS
 from app.state import conversation_state
 from app.coaching import recommend
 from app.detection import detect
+from app.persistence import Item, SessionDatabase
 from app.speech import word_gaps
 from app.speech_schemas import AudioPause, TranscriptHistory, TranscriptRecord, TranscriptReview, TranscriptSegment
 from app.schemas import (
@@ -66,6 +72,65 @@ class _Session:
     reviewed_at: dict[tuple[str, str], datetime] = field(default_factory=dict)
     coached_at: dict[str, tuple[datetime, datetime, str]] = field(default_factory=dict)
 
+    def meta_json(self) -> str:
+        return json.dumps({
+            "created_at": self.created_at.isoformat(), "product": self.product.model_dump(mode="json"),
+            "ended_at": _iso(self.ended_at), "revision": self.revision, "last_coached": self.last_coached,
+            "source_positions": self.source_positions, "audio_sources": sorted(self.audio_sources),
+            "source_starts": {source: _iso(at) for source, at in self.source_starts.items()},
+            "coached_at": {turn: [_iso(requested), _iso(ready), provider]
+                           for turn, (requested, ready, provider) in self.coached_at.items()},
+        })
+
+    def item(self, kind: str, key) -> Item:
+        """The stored row for one turn, transcript segment, audio pause or coaching result."""
+        if kind == "turn":
+            seq = next(i for i, turn in enumerate(self.turns) if turn.turn_id == key)
+            data = self.turns[seq].model_dump_json()
+        elif kind == "transcript":
+            seq = list(self.transcripts).index(key)
+            data = json.dumps({"record": self.transcripts[key].model_dump(mode="json"),
+                               "final_at": _iso(self.final_at.get(key)),
+                               "reviewed_at": _iso(self.reviewed_at.get(key))})
+            key = json.dumps(key)
+        elif kind == "pause":
+            seq, data, key = key, self.audio_pauses[key].model_dump_json(), str(key)
+        else:
+            seq = list(self.coaching).index(key)
+            context, source, result = self.coaching[key]
+            data = json.dumps({"context": context, "source": source, "result": result})
+        return self.session_id, kind, key, seq, data
+
+    @classmethod
+    def restore(cls, session_id: str, meta: str, items: list[tuple[str, str, str]]) -> _Session:
+        meta = json.loads(meta)
+        session = cls(
+            session_id=session_id, created_at=_at(meta["created_at"]),
+            product=ProductContext.model_validate(meta["product"]), ended_at=_at(meta["ended_at"]),
+            revision=meta["revision"], last_coached=meta["last_coached"],
+            source_positions={source: tuple(position) for source, position in meta["source_positions"].items()},
+            audio_sources=set(meta["audio_sources"]),
+            source_starts={source: _at(at) for source, at in meta["source_starts"].items()},
+            coached_at={turn: (_at(requested), _at(ready), provider)
+                        for turn, (requested, ready, provider) in meta["coached_at"].items()},
+        )
+        for kind, key, data in items:
+            if kind == "turn":
+                session.turns.append(ProcessedTurn.model_validate_json(data))
+            elif kind == "transcript":
+                key, stored = tuple(json.loads(key)), json.loads(data)
+                session.transcripts[key] = TranscriptRecord.model_validate(stored["record"])
+                if stored["final_at"]:
+                    session.final_at[key] = _at(stored["final_at"])
+                if stored["reviewed_at"]:
+                    session.reviewed_at[key] = _at(stored["reviewed_at"])
+            elif kind == "pause":
+                session.audio_pauses.append(AudioPause.model_validate_json(data))
+            else:
+                stored = json.loads(data)
+                session.coaching[key] = (tuple(stored["context"]), tuple(stored["source"]), stored["result"])
+        return session
+
     def snapshot(self) -> SessionView:
         # Callers own snapshots; nested models must not alias stored history.
         return SessionView(
@@ -80,10 +145,53 @@ class _Session:
         ).model_copy(deep=True)
 
 
+def _iso(value: datetime | None) -> str | None:
+    return None if value is None else value.isoformat()
+
+
+def _at(value: str | None) -> datetime | None:
+    return None if value is None else datetime.fromisoformat(value)
+
+
 class SessionStore:
-    def __init__(self) -> None:
+    def __init__(self, database: SessionDatabase | None = None) -> None:
         self._sessions: dict[str, _Session] = {}
         self._lock = RLock()
+        self._db = database
+        # Changes made by the current outermost call, saved together when it finishes.
+        self._changed: dict[str, set[tuple[str, object]]] = {}
+        self._depth = 0
+
+    @contextmanager
+    def _changing(self):
+        with self._lock:
+            self._depth += 1
+            try:
+                yield
+            finally:
+                self._depth -= 1
+                if self._depth == 0:
+                    self._save()
+
+    def _touch(self, session: _Session, kind: str | None = None, key=None) -> None:
+        changes = self._changed.setdefault(session.session_id, set())
+        if kind is not None:
+            changes.add((kind, key))
+
+    def _save(self) -> None:
+        changed, self._changed = self._changed, {}
+        if self._db is None or not changed:
+            return
+        sessions = {session_id: self._sessions[session_id] for session_id in changed}
+        try:
+            self._db.write({session_id: session.meta_json() for session_id, session in sessions.items()},
+                           [sessions[session_id].item(kind, key)
+                            for session_id, items in changed.items() for kind, key in items])
+        except BaseException:
+            # Memory now holds changes the database lacks: drop it so the next request reloads what was saved.
+            for session_id in changed:
+                self._sessions.pop(session_id, None)
+            raise
 
     def create(self, request: CreateSession) -> SessionView:
         session = _Session(
@@ -91,12 +199,17 @@ class SessionStore:
             product=request.product.model_copy(deep=True),
             created_at=datetime.now(timezone.utc),
         )
-        with self._lock:
+        with self._changing():
             self._sessions[session.session_id] = session
+            self._touch(session)
             return session.snapshot()
 
     def _get(self, session_id: str) -> _Session:
         session = self._sessions.get(session_id)
+        if session is None and self._db is not None:
+            stored = self._db.load(session_id)
+            if stored is not None:
+                session = self._sessions[session_id] = _Session.restore(session_id, *stored)
         if session is None:
             raise MissingSession(session_id)
         return session
@@ -106,7 +219,7 @@ class SessionStore:
             return self._get(session_id).snapshot()
 
     def add_turn(self, session_id: str, turn: TurnInput) -> ProcessedTurn:
-        with self._lock:
+        with self._changing():
             session = self._get(session_id)
             if session.ended_at is not None:
                 raise ClosedSession(session_id)
@@ -120,6 +233,7 @@ class SessionStore:
             )
             session.turns.append(processed)
             session.revision += 1
+            self._touch(session, "turn", processed.turn_id)
             return processed.model_copy(deep=True)
 
     def pending_reviews(self, session_id: str) -> int:
@@ -128,7 +242,7 @@ class SessionStore:
                        if record.segment.is_final and record.turn is None)
 
     def end(self, session_id: str, discard_pending_reviews: bool = False) -> SessionView:
-        with self._lock:
+        with self._changing():
             session = self._get(session_id)
             if session.ended_at is None and not discard_pending_reviews:
                 pending = self.pending_reviews(session_id)
@@ -137,6 +251,7 @@ class SessionStore:
             if session.ended_at is None:
                 session.ended_at = datetime.now(timezone.utc)
                 session.revision += 1
+                self._touch(session)
             return session.snapshot()
 
     def read_transcripts(self, session_id: str) -> TranscriptHistory:
@@ -152,19 +267,22 @@ class SessionStore:
                 raise ClosedSession(session_id)
 
     def open_audio_source(self, session_id: str, source_id: str) -> None:
-        with self._lock:
+        with self._changing():
             self.check_active(session_id)
             session = self._get(session_id)
             if source_id in session.audio_sources or source_id in session.source_positions:
                 raise TranscriptConflict("Use a new source ID for each continuous capture")
             session.audio_sources.add(source_id)
+            self._touch(session)
 
     def first_audio_frame(self, session_id: str, source_id: str) -> None:
         # Both providers receive the same 100 ms frames on the local server.
         # Anchor at first frame arrival so provider startup time is excluded.
-        with self._lock:
+        with self._changing():
             session = self._get(session_id)
-            session.source_starts.setdefault(source_id, datetime.now(timezone.utc) - timedelta(milliseconds=FRAME_MS))
+            if source_id not in session.source_starts:
+                session.source_starts[source_id] = datetime.now(timezone.utc) - timedelta(milliseconds=FRAME_MS)
+                self._touch(session)
 
     def read_speaking_order(self, session_id: str) -> SessionView:
         with self._lock:
@@ -195,17 +313,23 @@ class SessionStore:
     def save_coaching(self, session_id: str, turn_id: str, context: tuple[str, ...], source: tuple,
                       result: dict) -> dict:
         """Keep the first result for a context and source, so concurrent requests agree; mark it the latest."""
-        with self._lock:
+        with self._changing():
             session = self._get(session_id)
             stored = session.coaching.get(turn_id)
             if stored is None or stored[:2] != (context, source):
                 session.coaching[turn_id] = stored = (context, source, deepcopy(result))
-            session.last_coached = turn_id
+                self._touch(session, "coaching", turn_id)
+            if session.last_coached != turn_id:
+                session.last_coached = turn_id
+                self._touch(session)
             return deepcopy(stored[2])
 
     def mark_coached(self, session_id: str, turn_id: str, requested_at: datetime, provider: str) -> None:
-        with self._lock:
-            self._get(session_id).coached_at.setdefault(turn_id, (requested_at, datetime.now(timezone.utc), provider))
+        with self._changing():
+            session = self._get(session_id)
+            if turn_id not in session.coached_at:
+                session.coached_at[turn_id] = (requested_at, datetime.now(timezone.utc), provider)
+                self._touch(session)
 
     def timeline(self, session_id: str) -> list[dict]:
         """Per customer turn: when the customer stopped speaking, the final caption arrived, the rep confirmed
@@ -261,12 +385,14 @@ class SessionStore:
             return session.last_coached, context, deepcopy(result)
 
     def add_audio_pause(self, session_id: str, pause: AudioPause) -> None:
-        with self._lock:
+        with self._changing():
             self.check_active(session_id)
-            self._get(session_id).audio_pauses.append(pause.model_copy(deep=True))
+            session = self._get(session_id)
+            session.audio_pauses.append(pause.model_copy(deep=True))
+            self._touch(session, "pause", len(session.audio_pauses) - 1)
 
     def add_transcript(self, session_id: str, segment: TranscriptSegment) -> TranscriptRecord:
-        with self._lock:
+        with self._changing():
             session = self._get(session_id)
             if session.ended_at is not None:
                 raise ClosedSession(session_id)
@@ -298,10 +424,11 @@ class SessionStore:
                 session.final_at.setdefault(key, datetime.now(timezone.utc))
             session.transcripts[key] = record
             session.revision += 1
+            self._touch(session, "transcript", key)
             return record.model_copy(deep=True)
 
     def review_transcript(self, session_id: str, review: TranscriptReview) -> TranscriptRecord:
-        with self._lock:
+        with self._changing():
             self.check_active(session_id)
             session = self._get(session_id)
             record = session.transcripts.get((review.source_id, review.segment_id))
@@ -316,6 +443,7 @@ class SessionStore:
             record.turn = self.add_turn(session_id, TurnInput(speaker=review.speaker, text=review.text))
             session.reviewed_at[(review.source_id, review.segment_id)] = datetime.now(timezone.utc)
             record.reviewed_text = review.text
+            self._touch(session, "transcript", (review.source_id, review.segment_id))
             return record.model_copy(deep=True)
 
 

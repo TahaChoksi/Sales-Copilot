@@ -72,6 +72,16 @@ npx wrangler secret put ANTHROPIC_API_KEY
 Add `OLLAMA_API_KEY` the same way if you coach with your own Ollama server. If Wrangler says the Worker
 doesn't exist yet, let it create it.
 
+To keep calls across container restarts and deploys, also store a Postgres connection URL (for example from
+Neon or Supabase, with `sslmode=require`):
+
+```bash
+npx wrangler secret put SALES_COPILOT_SESSIONS_DB
+```
+
+The value looks like `postgresql://user:password@host/dbname?sslmode=require`. The backend creates its two
+tables on first start. Use a database only Pitch Lens uses: it will hold call transcripts and coaching.
+
 ## 2. Create the Access application
 
 In the Cloudflare dashboard open **Zero Trust → Access → Applications → Add an application → Self-hosted**:
@@ -134,9 +144,11 @@ your Access sign-in hasn't expired (the application's session duration).
 
 ## What to know before inviting users
 
-- **Sessions live in the container's memory.** They are lost when the container stops: after 6 hours with no
-  requests, on every deploy, and whenever Cloudflare restarts it for maintenance. Review calls soon after
-  they end. Storing sessions durably is the next piece of work for a hosted service.
+- **Set `SALES_COPILOT_SESSIONS_DB` or calls are lost on restart.** With the Postgres secret from step 1,
+  every change to a call is saved as it happens, and calls reopen after the container restarts (after 6 hours
+  with no requests, on every deploy, and whenever Cloudflare restarts it for maintenance). Without it,
+  sessions live only in the container's memory. A capture or live-update connection that is open during a
+  restart still drops; start capture again or reload the workspace to carry on with the saved call.
 - **An open coaching page keeps the container running.** Its live updates count as activity, so the 6-hour
   timer only starts once every Pitch Lens tab is closed. Close tabs you aren't using to avoid paying for idle
   time.
