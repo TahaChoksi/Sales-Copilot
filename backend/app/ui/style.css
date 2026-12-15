@@ -643,3 +643,24 @@ button:disabled,button:disabled:hover,button.primary:disabled,button.primary:dis
 .draft:not(.failure) .part-cites .cite,.spec-card .cite{background:var(--hl);color:#0b1a15;font-weight:600}
 .spec-said mark .cite{background:var(--hl-ink);color:var(--paper)}
 @media (prefers-color-scheme:dark){.spec-said mark .cite{background:var(--hl);color:#0b1a15}}
+/* /baseline sits on the coaching page's sheet: the same padding and columns, the call in the measure column and
+   its coaching in the margin beside it. Notes fall under the call at medium widths and everything is one column on
+   phones, as on the coaching page. */
+.workspace-page main{max-width:none;margin:0;padding:clamp(28px,5vw,56px) var(--page-x) max(140px,30vh);display:grid;grid-template-columns:var(--cols);column-gap:var(--gap);justify-content:center;align-content:start}
+@media (min-width:1100px){.workspace-page main{padding-left:var(--page-x);padding-right:var(--page-x)}}
+.workspace-page main>*{grid-column:2}
+.workspace-page main>section:not([hidden]){grid-column:1 / -1;display:grid;grid-template-columns:subgrid;align-content:start}
+.workspace-page main>section>*,.workspace-page .grid>article{grid-column:2}
+.workspace-page .grid{display:contents}
+.workspace-page .grid>article+article{margin-top:40px}
+.workspace-page .grid>aside{grid-column:3;grid-row:4 / span 2;align-self:start}
+.workspace-page section>.eyebrow{margin-top:40px}
+.workspace-page .setup{padding-top:0}
+.workspace-page .setup .title-field{margin-top:4px}
+.workspace-page .setup .title-field input{font-size:1.625rem;padding-bottom:8px}
+.workspace-page .setup .facts-field{margin-top:22px}
+.workspace-page .setup .facts-field textarea{font-size:var(--t-m)}
+.workspace-page .setup .setup-actions{margin-top:18px;gap:10px}
+.workspace-page .setup label{font-weight:600}
+@media (max-width:1099px){.workspace-page .grid>aside{grid-column:2;grid-row:auto;margin-top:32px}}
+@media (max-width:699px){.workspace-page main>*,.workspace-page main>section>*,.workspace-page .grid>*{grid-column:1!important}}
