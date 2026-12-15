@@ -14,6 +14,7 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, stat
 from pydantic import ValidationError
 
 from app.events import events_router
+from app.persistence import configured_database
 from app.ollama import OllamaConfigurationError, OllamaEndpoint
 from app.model_coaching import Unconfigured, check_router, configured_coaches, examples_router, model_router
 from app.workspace import router as workspace_router, assets
@@ -35,7 +36,7 @@ def create_app(transcriber: Transcriber | None = None) -> FastAPI:
     )
     app.include_router(workspace_router)
     app.mount("/workspace/assets", assets, name="workspace-assets")
-    store = SessionStore()
+    store = SessionStore(configured_database())
     app.include_router(model_router(store))
     app.include_router(examples_router())
     app.include_router(check_router())

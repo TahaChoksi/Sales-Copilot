@@ -1,6 +1,6 @@
 # Model coaching setup
 
-Run the API on the loopback address. The server keeps sessions, reviewed turns, and generated suggestions in memory. The default workspace at `/` accepts typed turns, so you can try coaching before connecting a microphone. Open `/baseline` for the original rules and benchmark workspace.
+Run the API on the loopback address. The server keeps sessions, reviewed turns, and generated suggestions in memory, and saves them to `SALES_COPILOT_SESSIONS_DB` when it is set ([details](README.md#keep-sessions-across-restarts)). The default workspace at `/` accepts typed turns, so you can try coaching before connecting a microphone. Open `/baseline` for the original rules and benchmark workspace.
 
 ## Coaching
 
