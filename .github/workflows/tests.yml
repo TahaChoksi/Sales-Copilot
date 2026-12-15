@@ -25,7 +25,8 @@ jobs:
           cache-dependency-path: pyproject.toml
       # The ml extra lets the scikit-learn workspace test run instead of being skipped.
       - run: pip install -e ".[dev,ml]"
-      - run: pytest
+      # python -m puts the checkout root on sys.path so the workspace can import the ml package.
+      - run: python -m pytest
 
   extension:
     name: Extension
