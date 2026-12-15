@@ -1,7 +1,8 @@
 {
   "compilerOptions": {
     "target": "ES2022", "module": "ES2022", "lib": ["ES2022", "DOM"],
-    "strict": true, "rootDir": "src", "outDir": "build", "noEmitOnError": true
+    "strict": true, "noUnusedLocals": true, "noUnusedParameters": true, "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true, "noImplicitOverride": true, "rootDir": "src", "outDir": "build", "noEmitOnError": true
   },
   "include": ["src/**/*.ts"]
 }
