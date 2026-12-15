@@ -131,7 +131,8 @@ async function attachSession(id: string): Promise<void> {
   $<HTMLAnchorElement>("workspace-link").href = API + "/coach?session=" + encodeURIComponent(id);
   try {
     await chrome.sidePanel.setOptions({tabId: meetingTabId(), enabled: true,
-      path: "panel.html?session=" + encodeURIComponent(id) + "&backend=" + encodeURIComponent(API)});
+      path: "panel.html?session=" + encodeURIComponent(id) + "&backend=" + encodeURIComponent(API)
+        + "&audio=" + encodeURIComponent($<HTMLSelectElement>("provider").value)});
     $<HTMLButtonElement>("panel").disabled = false;
   } catch {
     $<HTMLButtonElement>("panel").disabled = true;
@@ -181,9 +182,18 @@ async function checkReadiness(): Promise<void> {
   try { response = await call("/api/v2/capture/readiness?" + query, {signal: AbortSignal.timeout(5000)}); }
   catch { throw Error(unreachable()); }
   if (!response.ok) throw Error(response.status === 403 ? unreachable() : "Update and restart the backend, then retry capture.");
-  const {blockers, warnings} = await response.json();
+  const {blockers, warnings, data_flow} = await response.json();
   $("readiness").textContent = warnings.join(" ");
+  $("consent-flow").textContent = consentFlow($<HTMLSelectElement>("provider").value, data_flow?.reviewed_text_and_facts ?? []);
   if (blockers.length) throw Error(blockers.join(" "));
+}
+
+// While recording, the page keeps saying who agreed and where the words go, not only on the setup page.
+function consentFlow(provider: string, coaches: string[]): string {
+  const audio = provider === "local" ? "Audio stays on this computer." : "Meeting audio goes to ElevenLabs Scribe.";
+  // Where the words go matters to the rep; the exact model doesn't, so model ids in brackets are left out.
+  const named = coaches.map(name => name.replace(/ \([^)]*\)/g, "")).filter(name => !/^Nowhere/.test(name));
+  return audio + (named.length ? " Final lines and your facts go to " + named.join(", or if unavailable, ") + " for coaching." : "");
 }
 
 function append(id: string, text: string): void {
@@ -309,6 +319,7 @@ function showTranscript(data: RecordEvent, label: string): {item: HTMLElement; w
 // and the reply in the dark card pinned at the top of the call, which always answers the newest coached line.
 let latestCoached = -1;
 let coachedCount = 0;
+let citeCount = 0;
 function coachLine(item: HTMLElement, words: HTMLElement, turn: {turn_id: string; text: string}, reviewSessionId: string,
   start: number): void {
   const order = coachedCount++;
@@ -326,7 +337,10 @@ function showCoaching(item: HTMLElement, words: HTMLElement, turn: {text: string
   start: number, existing?: HTMLElement): void {
     const note = existing ?? document.createElement("p");
     if (!existing) item.append(note);
-    const {parts, spans} = markText(turn.text, advice.findings);
+    // Marks are numbered across the whole call, in the order lines are coached, so no two lines share a number.
+    const base = citeCount;
+    const {parts, spans} = markText(turn.text, advice.findings, base);
+    citeCount += spans.length;
     words.replaceChildren(...parts);
     item.className += " is-coached";
     note.className = "suggestion";
@@ -340,11 +354,11 @@ function showCoaching(item: HTMLElement, words: HTMLElement, turn: {text: string
     answered = item;
     const facts = ($<HTMLTextAreaElement>("facts").value ?? "").split("\n");
     const reply = advice.suggested_reply;
-    const {parts: replyParts, quoted} = citedParts(reply ?? "", advice.reply_parts ?? [], spans, facts);
+    const {parts: replyParts, quoted} = citedParts(reply ?? "", advice.reply_parts ?? [], spans, facts, base);
     if (reply) $("live-reply").replaceChildren(...replyParts);
     else $("live-reply").textContent = "Nothing to suggest for this line. Keep listening.";
     $("live-based").replaceChildren(...(reply && spans.length
-      ? ["Based on", ...spans.map(([, f], i) => cite(i + 1, KIND_NAMES[f.kind] ? f.kind : "sample"))] : []));
+      ? ["Based on", ...spans.map(([, f], i) => cite(base + i + 1, KIND_NAMES[f.kind] ? f.kind : "sample"))] : []));
     $("live-fact").hidden = !quoted;
     $("live-copy").hidden = !reply;
     $("live-card").hidden = false;
@@ -553,6 +567,7 @@ form.addEventListener("submit", (event) => {
         const id = session.session_id as string;
         await chrome.storage.session.set({[meetingKey()]: id});
         $("transcripts").replaceChildren();
+        citeCount = 0;
         $("pauses").replaceChildren();
         $("empty-transcript").hidden = false;
         await attachSession(id);
@@ -681,7 +696,8 @@ function cite(n: number, kind: string): HTMLElement {
   return badge;
 }
 // A customer line with each quoted piece of evidence highlighted and numbered, in the order it was said.
-function markText(customer: string, findings: SampleFinding[]): {parts: (Node | string)[]; spans: [number, SampleFinding][]} {
+// Numbers start after `base`, so a whole call can share one sequence.
+function markText(customer: string, findings: SampleFinding[], base = 0): {parts: (Node | string)[]; spans: [number, SampleFinding][]} {
   const spans: [number, SampleFinding][] = [];
   for (const finding of findings) {
     const at = finding.quote ? customer.indexOf(finding.quote) : -1;
@@ -693,7 +709,7 @@ function markText(customer: string, findings: SampleFinding[]): {parts: (Node | 
   spans.forEach(([at, finding], index) => {
     const mark = document.createElement("mark");
     mark.dataset.kind = KIND_NAMES[finding.kind] ? finding.kind : "sample";
-    mark.dataset.n = String(index + 1);
+    mark.dataset.n = String(base + index + 1);
     mark.style.setProperty("--i", String(index));
     mark.textContent = finding.quote;
     parts.push(customer.slice(cursor, at), mark);
@@ -704,7 +720,7 @@ function markText(customer: string, findings: SampleFinding[]): {parts: (Node | 
 }
 // The reply with the rep's approved facts dotted where it quotes them as written.
 // The reply with each cited part numbered where it ends, matching the numbers on the customer's words.
-function citedParts(reply: string, replyParts: ReplyPart[], spans: [number, SampleFinding][], facts: string[]
+function citedParts(reply: string, replyParts: ReplyPart[], spans: [number, SampleFinding][], facts: string[], base = 0
 ): {parts: (Node | string)[]; quoted: boolean} {
   const out: (Node | string)[] = [];
   let cursor = 0, quoted = false;
@@ -715,13 +731,13 @@ function citedParts(reply: string, replyParts: ReplyPart[], spans: [number, Samp
     out.push(...plain(reply.slice(cursor, part.start)));
     const span = document.createElement("span");
     span.className = "part";
-    span.dataset.n = ns.map(i => i + 1).join(" ");
+    span.dataset.n = ns.map(i => base + i + 1).join(" ");
     span.style.setProperty("--i", String(index));
     const badges = document.createElement("span");
     badges.className = "part-cites";
     badges.setAttribute("aria-label", "answers " + ns.map(i => "their " + (KIND_NAMES[spans[i][1].kind] ?? "point").toLowerCase()
       + ", “" + (spans[i][1].quote.length > 48 ? spans[i][1].quote.slice(0, 46) + "…" : spans[i][1].quote) + "”").join(" and "));
-    badges.append(...ns.map(i => cite(i + 1, KIND_NAMES[spans[i][1].kind] ? spans[i][1].kind : "sample")));
+    badges.append(...ns.map(i => cite(base + i + 1, KIND_NAMES[spans[i][1].kind] ? spans[i][1].kind : "sample")));
     span.append(...plain(reply.slice(part.start, part.end)), badges);
     out.push(span);
     cursor = part.end;
