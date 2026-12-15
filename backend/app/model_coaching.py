@@ -15,6 +15,7 @@ import anthropic
 from fastapi import APIRouter, HTTPException
 from pydantic import Field, StringConstraints
 
+from app import knowledge
 from app.claims import SAFE_REPLY, unsupported_claims
 from app.ollama import OllamaConfigurationError, OllamaEndpoint
 from app.schemas import ProductContext, Speaker, StrictModel
@@ -383,6 +384,16 @@ def place(findings: list[Finding], turns) -> list[dict]:
     return placed
 
 
+def current_coaching_by_turn(store: SessionStore, session_id: str, session) -> dict[str, dict]:
+    """Stored coaching for each turn whose context turns have not changed since it was generated."""
+    current = {}
+    for turn_id, (context, result) in store.all_coaching(session_id).items():
+        window = context_window(session.turns, turn_id)
+        if window is not None and tuple(t.turn_id for t in window[1]) == context:
+            current[turn_id] = result
+    return current
+
+
 def model_router(store: SessionStore):
     router = APIRouter(prefix="/api/v2/sessions")
 
@@ -410,11 +421,7 @@ def model_router(store: SessionStore):
         except MissingSession:
             raise HTTPException(404, "Session not found") from None
         session = session_for(session_id)
-        current = {}
-        for turn_id, (context, result) in store.all_coaching(session_id).items():
-            window = context_window(session.turns, turn_id)
-            if window is not None and tuple(t.turn_id for t in window[1]) == context:
-                current[turn_id] = result
+        current = current_coaching_by_turn(store, session_id, session)
         return {**session.model_dump(mode="json"), "revision": revision,
                 "coaching": current_coaching(session_id, session), "coaching_by_turn": current}
 
@@ -445,7 +452,10 @@ def model_router(store: SessionStore):
             stored = store.read_coaching(session_id, target.turn_id, key, source)
             if stored is not None:
                 return store.save_coaching(session_id, target.turn_id, key, source, stored)
-        context = {"product": session.product.model_dump(), "turns": [
+        # Retrieved passages join the typed facts, so the claim guard below holds the reply to them too.
+        passages = knowledge.retrieve(turns, target.turn_id, session.product.facts)
+        facts = session.product.facts + [p["text"] for p in passages]
+        context = {"product": {**session.product.model_dump(), "facts": facts}, "turns": [
             t.model_dump(include={"turn_id", "speaker", "text"}) for t in turns]}
         customers = {t.turn_id: t.text for t in turns if t.speaker == Speaker.CUSTOMER}
         requested_at = datetime.now(timezone.utc)
@@ -457,7 +467,7 @@ def model_router(store: SessionStore):
         preview = target.text if segment is None else (
             segment.redacted_text if segment.text == target.text else None)
         # The customer quotes are real, but the reply may still promise something no approved fact supports.
-        reply, claims = checked_reply(advice.suggested_reply, session.product.facts, " ".join(customers.values()))
+        reply, claims = checked_reply(advice.suggested_reply, facts, " ".join(customers.values()))
         if claims:
             log.info("Replaced a %s reply with unsupported product claims", source[0])
         result = {"timing": timing, "contribution_preview": preview, "turn_id": target.turn_id,
@@ -466,6 +476,8 @@ def model_router(store: SessionStore):
                              "reply_parts": reply_parts(None if claims else reply, advice.reply_basis,
                                                         {f["quote"] for f in placed})},
                   "reply_check": {"status": "replaced", "unsupported_claims": claims} if claims else {"status": "ok"},
+                  "knowledge": {"passages": passages,
+                                "citations": knowledge.fact_citations(None if claims else reply, passages)},
                   "sentiment": sentiment(target.text)}
         try:
             store.mark_coached(session_id, target.turn_id, requested_at, source[0])
