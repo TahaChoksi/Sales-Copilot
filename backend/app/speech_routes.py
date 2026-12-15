@@ -6,7 +6,7 @@ import json
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
-from app.audio import AudioBuffer, AudioWindow, FRAME_BYTES, LowEnergyInterval
+from app.audio import AudioBuffer, AudioWindow, FRAME_BYTES, LowEnergyInterval, MessageLimit
 from app.speech_schemas import AudioPause, AudioStart, TranscriptHistory, TranscriptRecord, TranscriptReview, TranscriptSegment
 from app.store import ClosedSession, MissingSession, SessionStore, TranscriptConflict
 from app.transcription import Transcriber
@@ -100,10 +100,15 @@ def speech_router(store: SessionStore, transcriber: Transcriber | None, extensio
                         await websocket.send_json({"type": "transcript_processed", "data": record.model_dump(mode="json")})
 
             await websocket.send_json({"type": "audio_ready", "frame_bytes": FRAME_BYTES, "sample_rate": 16000})
+            limit = MessageLimit()
             while True:
                 message = await websocket.receive()
                 if message["type"] == "websocket.disconnect":
                     return  # Abrupt disconnect discards unconfirmed buffered audio.
+                if violation := limit.check(message):
+                    await websocket.send_json({"type": "error", "code": violation[0]})
+                    await websocket.close(code=1008, reason=violation[1])
+                    return
                 store.check_active(session_id)
                 if message.get("bytes") is not None:
                     pcm = message["bytes"]
