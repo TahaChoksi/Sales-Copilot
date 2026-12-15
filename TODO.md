@@ -42,7 +42,7 @@ The working list for the backend, the Chrome extension and the hosting. UI resty
 
 - [ ] Cap total reconnects per call in the extension (the try count resets after each success, so a flapping link retries forever)
 - [ ] Keep CRM delivery state in the session store, so a restart can't post a call twice (the idempotency key covers receivers that dedupe)
-- [ ] Give the Postgres connection a connect timeout so /ready can't hang on an unreachable database
+- [x] Give the Postgres connection a connect timeout so /ready can't hang on an unreachable database
 
 ## Needs Taha
 
