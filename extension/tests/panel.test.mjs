@@ -243,3 +243,20 @@ test('the latest customer line is coached on its own, and the ended call gets a 
   assert.equal(goal.dataset.kind, 'goal');
   assert.equal(goal.textContent, 'Goal' + 'live before the March board meeting' + '1:05');
 });
+
+for (const [audio, segmentId, expected] of [['scribe', null, /ElevenLabs/], ['local', null, /on this computer/],
+  ['local', 'scribe-1', /ElevenLabs/]]) {
+  test(`the live panel says everyone agreed and where the audio goes (${audio}, ${segmentId ?? 'no lines'})`, async () => {
+    const {el, document} = fakeDocument();
+    const segments = segmentId ? [{segment: {source_id: 'tab', segment_id: segmentId, is_final: true, text: 'Hi', speaker: null,
+      start_ms: 0, end_ms: 900}, turn: null, reviewed_text: null}] : [];
+    const context = vm.createContext({URLSearchParams, AbortSignal, URL, document, location: {search: '?session=demo&audio=' + audio},
+      window: {setInterval() {}},
+      fetch: async url => ({ok: true, json: async () => url.endsWith('/transcripts') ? {segments} : {status: 'active', turns: []}})});
+    vm.runInContext(readFileSync(new URL('../build/panel.js', import.meta.url), 'utf8').replace(/^export \{\};?$/m, ''), context);
+    await settle();
+    assert.equal(el('privacy').hidden, false);
+    assert.match(el('privacy').textContent, /^Everyone agreed to this recording\./);
+    assert.match(el('privacy').textContent, expected);
+  });
+}

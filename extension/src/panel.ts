@@ -270,6 +270,16 @@ function renderTranscript() {
   }).reverse());
 }
 
+// Consent and where the audio goes stay in view for as long as the call is live. The transcription service is read
+// from the lines themselves when there are any (Scribe's ids say so), otherwise from what the capture page passed.
+function showPrivacy(finals: TranscriptRecord[]) {
+  const scribe = finals.length ? finals.some(({segment}) => segment.segment_id.startsWith("scribe-")) : params.get("audio") !== "local";
+  const privacy = el("privacy");
+  privacy.hidden = ended;
+  privacy.replaceChildren(node("b", "", "Everyone agreed to this recording."),
+    scribe ? " Audio goes to ElevenLabs to be transcribed." : " Audio is transcribed on this computer.");
+}
+
 function showError(message: string) {
   el("panel-error").textContent = message;
   el("panel-error").hidden = !message;
@@ -284,6 +294,7 @@ async function refresh() {
   ended = state.status !== "active";
   // Once the call is over, the recap takes the notes' place right under the line it was made from.
   if (document.body?.dataset) document.body.dataset.ended = ended ? "true" : "";
+  showPrivacy(finals);
   lines = finals.map(({segment, turn, reviewed_text}) => ({
     speaker: (turn?.speaker ?? segment.speaker) || "",
     text: turn?.text ?? segment.text,

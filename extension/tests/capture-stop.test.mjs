@@ -344,3 +344,47 @@ test('each cited part of the pinned reply carries the number of the words it ans
   // A part citing nothing the coach marked is shown as plain words, never with a number.
   assert.equal(reply.filter(child => typeof child !== 'string' && child.className === 'part').length, 1);
 });
+
+test('marks are numbered across the call, so a second coached line continues from the first', async () => {
+  const {el: element, document} = fakeDocument();
+  document.body = {dataset: {}};
+  const first = {turn_id: 't1', text: 'Is there a trial? We need it by January.', speaker: 'customer'};
+  const second = {turn_id: 't2', text: 'Who would set it up?', speaker: 'customer'};
+  const record = (turn, id, start) => ({segment: {source_id: 'tab', segment_id: id, is_final: true, speaker: 'customer',
+    text: turn.text, start_ms: start}, gaps: [], turn, reviewed_text: turn.text});
+  const context = vm.createContext({
+    document, clearTimeout, setTimeout,
+    location: {search: '?tab=7&meeting=%2Fdemo', origin: 'chrome-extension://demo'},
+    URLSearchParams, AbortSignal, window: {addEventListener() {}},
+    chrome: {storage: {session: {get: async key => ({[key]: 'session-demo'})}}, sidePanel: {async setOptions() {}}},
+    fetch: async path => {
+      const data = path.endsWith('/transcripts') ? {segments: [record(first, 'scribe-1', 18000), record(second, 'scribe-2', 30000)]}
+        : {status: 'active', product: {name: 'Demo', facts: []}, coaching_by_turn: {
+          t1: {advice: {suggested_reply: 'Trials last 14 days.', findings: [
+            {kind: 'question', quote: 'Is there a trial?'}, {kind: 'goal', quote: 'by January'}]}},
+          t2: {advice: {suggested_reply: 'Your admin can.', findings: [{kind: 'question', quote: 'Who would set it up?'}],
+            reply_parts: [{start: 0, end: 15, quotes: ['Who would set it up?']}]}}}};
+      return {ok: true, status: 200, json: async () => data};
+    },
+  });
+  vm.runInContext(script, context);
+  await context.restoreSession();
+  const marks = line => element('transcripts').children[line].children[1].children
+    .filter(child => typeof child !== 'string').map(mark => mark.dataset.n);
+  assert.deepEqual(marks(0), ['1', '2']);
+  assert.deepEqual(marks(1), ['3']);
+  // The pinned reply answers the second line, so its cite uses that line's number.
+  const part = element('live-reply').children.find(child => typeof child !== 'string' && child.className === 'part');
+  assert.equal(part.dataset.n, '3');
+  assert.equal(part.children.at(-1).children[0].textContent, '3');
+});
+
+test('while recording, the call says who agreed and where the audio and words go', () => {
+  const {document} = fakeDocument();
+  const context = vm.createContext({document, location: {origin: 'chrome-extension://demo'}, window: {addEventListener() {}},
+    clearTimeout, setTimeout});
+  vm.runInContext(script, context);
+  assert.equal(context.consentFlow('scribe', ['Claude (claude-opus-5-5)', 'Ollama (llama3)']),
+    'Meeting audio goes to ElevenLabs Scribe. Final lines and your facts go to Claude, or if unavailable, Ollama for coaching.');
+  assert.equal(context.consentFlow('local', ['Nowhere: coaching is not configured']), 'Audio stays on this computer.');
+});
