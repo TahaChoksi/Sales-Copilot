@@ -17,6 +17,7 @@ dependencies = [
 
 [project.optional-dependencies]
 ml = ["scikit-learn==1.9.1"]
+mcp = ["mcp>=2.3,<3"]  # The MCP server for agents (python -m app.mcp_server).
 speech = [
     "faster-whisper>=1.2,<2",
     "av>=11,<19",  # faster-whisper 1.2 uses the pre-19 decoder API.
