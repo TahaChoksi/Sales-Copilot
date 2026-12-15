@@ -54,6 +54,9 @@ class SessionDatabase(Protocol):
     def delete_ended_before(self, cutoff: datetime) -> list[str]:
         """Remove sessions that ended before cutoff, with their items, and return their IDs."""
 
+    def ping(self) -> None:
+        """Raise unless the database is reachable."""
+
 
 class _SqlDatabase:
     marker = "?"
@@ -109,6 +112,14 @@ class _SqlDatabase:
                         cursor.execute(self._sql(f"DELETE FROM {table} WHERE session_id = ?"), (session_id,))
                 return found
         return self._run(remove, commit=True)
+
+    def ping(self) -> None:
+        """Raise unless the database answers a trivial query (for readiness checks)."""
+        def query(db):
+            with closing(db.cursor()) as cursor:
+                cursor.execute("SELECT 1")
+                cursor.fetchone()
+        self._run(query)
 
     def _run(self, work, commit=False):
         db = self._connection()

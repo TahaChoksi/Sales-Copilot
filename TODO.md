@@ -19,11 +19,11 @@ The working list for the backend, the Chrome extension and the hosting. UI resty
 - [x] Add a retention setting that removes ended calls older than N days
 
 ### API robustness
-- [ ] Report storage and model configuration on a readiness endpoint, keeping /health cheap
-- [ ] Cap audio frame size and message rate on the capture WebSockets
-- [ ] Handle Scribe disconnects and upstream errors without losing the session
-- [ ] Check that the Docker image builds and boots and answers /health
-- [ ] Audit Python and npm dependencies for known vulnerabilities
+- [x] Report storage and model configuration on a readiness endpoint, keeping /health cheap (GET /ready)
+- [x] Cap audio frame size and message rate on the capture WebSockets
+- [x] Handle Scribe disconnects and upstream errors without losing the session (close codes in backend/VOICE.md)
+- [x] Check that the Docker image builds and boots and answers /health
+- [x] Audit Python and npm dependencies for known vulnerabilities (none found, 2026-12-15)
 
 ### Integrations
 - [ ] Install the MCP extra in CI so the MCP tests run there instead of skipping

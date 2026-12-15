@@ -192,6 +192,22 @@ service level is promised. Abrupt disconnects discard buffered audio not yet
 submitted for inference; recognition already in flight may finish before the
 server detects the disconnect.
 
+Both capture sockets (local audio and Scribe) cap each message at 64 KiB and the
+message rate at a burst of 600 then 50 per second (real capture sends 10). A
+client over either limit gets an `error` event (`audio_frame_too_large` or
+`audio_rate_exceeded`) and close code 1008 with the limit as the reason.
+
+A Scribe failure never ends or changes the session: segments already committed
+stay, only audio not yet transcribed is lost. The server sends an `error` event
+with a code, then closes. Close code 1013 means retry with a new capture socket
+and a new source ID on the same session (`scribe_disconnected`, `scribe_timeout`,
+`scribe_unavailable` before `audio_ready`, `scribe_rate_limited`,
+`scribe_session_time_limit_exceeded`, `scribe_key_missing`); 1011 means retrying
+will not help until something changes (`scribe_auth_error`,
+`scribe_quota_exceeded`, `scribe_unaccepted_terms`, `scribe_unexpected_response`,
+`scribe_unavailable` after an internal relay failure); 1008 means a bad capture
+message or an ended or missing session (`scribe_session_failed`).
+
 Browser audio sockets require the exact configured extension Origin. Local native
 clients without an Origin are supported; this check is not authentication. All
 features remain localhost-only. The participant-agreement checkbox is a user
