@@ -10,11 +10,11 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, status
+from fastapi import FastAPI, HTTPException, Response, WebSocket, WebSocketDisconnect, status
 from pydantic import ValidationError
 
 from app.events import events_router
-from app.persistence import configured_database
+from app.persistence import PostgresDatabase, SqliteDatabase, configured_database
 from app.ollama import OllamaConfigurationError, OllamaEndpoint
 from app.crm import crm_router
 from app.knowledge import knowledge_router
@@ -38,7 +38,8 @@ def create_app(transcriber: Transcriber | None = None) -> FastAPI:
     )
     app.include_router(workspace_router)
     app.mount("/workspace/assets", assets, name="workspace-assets")
-    store = SessionStore(configured_database())
+    database = configured_database()
+    store = SessionStore(database)
     app.include_router(model_router(store))
     app.include_router(examples_router())
     app.include_router(check_router())
@@ -111,6 +112,36 @@ def create_app(transcriber: Transcriber | None = None) -> FastAPI:
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok", "version": "0.1.0"}
+
+    @app.get("/ready")
+    def ready(response: Response) -> dict:
+        """Whether session storage answers and which coach providers are set up; 503 if storage is down.
+
+        /health stays a cheap liveness check (the Cloudflare Worker polls it while the container boots); this
+        touches the database, so call it from monitoring rather than in a tight loop. No URLs, keys or errors
+        are returned: a database error can quote its connection string.
+        """
+        kind = "memory" if database is None else {
+            SqliteDatabase: "sqlite", PostgresDatabase: "postgres"}.get(type(database), "custom")
+        try:
+            store.ping_storage()
+            reachable = True
+        except Exception:
+            reachable = False
+        try:
+            coaches, _ = configured_coaches()
+        except Unconfigured:
+            coaches = []
+        if not reachable:
+            response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        return {
+            "status": "ready" if reachable else "unavailable",
+            "version": "0.1.0",
+            "storage": {"kind": kind, "reachable": reachable},
+            "coaching": {"configured": bool(coaches),
+                         "providers": [{"provider": name, "model": model} for (name, model, _), _ in coaches]},
+            "transcription": {"scribe": bool(os.getenv("ELEVENLABS_API_KEY")), "local": transcriber is not None},
+        }
 
     @app.post("/api/v1/analyse", response_model=AnalysisResult)
     def analyse(request: AnalyseInput) -> AnalysisResult:
