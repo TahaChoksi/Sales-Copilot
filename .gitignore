@@ -15,3 +15,4 @@ extension/node_modules/
 .sessions/
 
 /Ollama_Key.txt
+.venv/
