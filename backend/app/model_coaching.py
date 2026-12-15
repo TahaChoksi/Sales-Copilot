@@ -94,7 +94,7 @@ def generate(endpoint: OllamaEndpoint, model: str, context: dict) -> Advice:
     return Advice.model_validate_json(response["message"]["content"])
 
 
-def generate_claude(model: str, context: dict) -> Advice:
+def generate_claude(model: str, context: dict, system: str = INSTRUCTION, output_format: type = Advice) -> Advice:
     client = anthropic.Anthropic(timeout=CLAUDE_TIMEOUT_SECONDS, max_retries=1)
     response = client.beta.messages.parse(
         model=model,
@@ -103,9 +103,9 @@ def generate_claude(model: str, context: dict) -> Advice:
         betas=["server-side-fallback-2026-07-01"],
         fallbacks="default",
         output_config={"effort": "medium"},
-        system=INSTRUCTION,
+        system=system,
         messages=[{"role": "user", "content": json.dumps(context)}],
-        output_format=Advice,
+        output_format=output_format,
     )
     if response.stop_reason != "end_turn" or response.parsed_output is None:
         raise ValueError("Claude returned no usable coaching")
