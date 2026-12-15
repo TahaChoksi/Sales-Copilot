@@ -5,6 +5,7 @@ A local sales coaching workspace for course and software conversations. The mode
 [Set up Scribe, coaching, sentiment, and opt-in examples](backend/MODELS.md)
 
 - [Run the backend and explore the API](backend/README.md)
+- [Connect agents over MCP, ground coaching in product docs, and update the CRM after each call](backend/INTEGRATIONS.md)
 - [Set up Google Meet audio capture](backend/VOICE.md)
 - [Host the backend on Cloudflare for pilot users](deploy/cloudflare/DEPLOY.md)
 - [Inspect the buying-signal benchmarks](ml/evaluation/README.md)

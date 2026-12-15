@@ -16,6 +16,8 @@ from pydantic import ValidationError
 from app.events import events_router
 from app.persistence import configured_database
 from app.ollama import OllamaConfigurationError, OllamaEndpoint
+from app.crm import crm_router
+from app.knowledge import knowledge_router
 from app.model_coaching import Unconfigured, check_router, configured_coaches, examples_router, model_router
 from app.workspace import router as workspace_router, assets
 from app.schemas import (
@@ -41,6 +43,8 @@ def create_app(transcriber: Transcriber | None = None) -> FastAPI:
     app.include_router(examples_router())
     app.include_router(check_router())
     app.include_router(events_router(store))
+    app.include_router(knowledge_router())
+    app.include_router(crm_router(store))
     model_path = os.environ.get("SALES_COPILOT_SPEECH_MODEL")
     if transcriber is None and model_path:
         transcriber = LocalTranscriber(Path(model_path))
