@@ -107,6 +107,7 @@ contracts. Changes to these decisions require agreement before implementation.
 | Method | Endpoint | Description |
 |---|---|---|
 | GET | `/health` | Health check |
+| GET | `/ready` | Readiness: whether session storage (memory, SQLite or Postgres) answers, and which coach providers and transcription are configured. 503 when storage is unreachable. No secrets or URLs |
 | POST | `/api/v1/analyse` | Analyse one message without creating a session |
 | POST | `/api/v1/sessions` | Start a session with explicit product facts |
 | GET | `/api/v1/sessions/{id}` | Read session and its turns |
