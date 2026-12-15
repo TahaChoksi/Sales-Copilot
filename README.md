@@ -14,4 +14,4 @@ A local sales coaching workspace for course and software conversations. The mode
 ## Local testing workspace
 
 From this checkout run `./start-workspace.sh` and open <http://127.0.0.1:8000/>.
-Start a session, add customer and salesperson turns, and select **Analyze turn**. For the existing rules demo and benchmark tools, open **Rule-based workspace**. Sessions and model responses last for the lifetime of the server.
+Start a session, add customer and salesperson turns, and select **Analyze turn**. For the existing rules demo and benchmark tools, open **Rule-based workspace**. Sessions and model responses are saved in `.sessions/sessions.sqlite`, so they survive restarts. See [Keep sessions across restarts](backend/README.md#keep-sessions-across-restarts).
