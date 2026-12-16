@@ -106,6 +106,8 @@ Written for a rep in the middle of a call: short, second person, no system vocab
 
 ## Harness (`harness/`)
 
+The harness and the direction mockups were removed from the repository on 16 Dec 2026 and remain in git history.
+
 - `coach_stub.py`: stands in for the Messages API so coaching is deterministic. Its quotes are exact substrings and
   its replies pass the claims check.
 - `seed.py`: synthetic Roomwise calls over HTTP (typed, coached, long, a captured Meet call, an ended one, an empty one).

@@ -830,7 +830,6 @@ if (id) void run(async () => {
   render();
 });
 else byId("product").focus();
-import("/workspace/assets/tweak.js").catch(() => {});
 
 // Margin notes hang beside their turn and may run past it. The composer below never sits under one: it moves down
 // just far enough to clear the longest note.
