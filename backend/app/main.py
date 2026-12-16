@@ -10,11 +10,14 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, status
+from fastapi import FastAPI, HTTPException, Response, WebSocket, WebSocketDisconnect, status
 from pydantic import ValidationError
 
 from app.events import events_router
+from app.persistence import PostgresDatabase, SqliteDatabase, configured_database, configured_retention
 from app.ollama import OllamaConfigurationError, OllamaEndpoint
+from app.crm import crm_router
+from app.knowledge import knowledge_router
 from app.model_coaching import Unconfigured, check_router, configured_coaches, examples_router, model_router
 from app.workspace import router as workspace_router, assets
 from app.schemas import (
@@ -35,11 +38,14 @@ def create_app(transcriber: Transcriber | None = None) -> FastAPI:
     )
     app.include_router(workspace_router)
     app.mount("/workspace/assets", assets, name="workspace-assets")
-    store = SessionStore()
+    database = configured_database()
+    store = SessionStore(database, configured_retention())
     app.include_router(model_router(store))
     app.include_router(examples_router())
     app.include_router(check_router())
     app.include_router(events_router(store))
+    app.include_router(knowledge_router())
+    app.include_router(crm_router(store))
     model_path = os.environ.get("SALES_COPILOT_SPEECH_MODEL")
     if transcriber is None and model_path:
         transcriber = LocalTranscriber(Path(model_path))
@@ -107,6 +113,36 @@ def create_app(transcriber: Transcriber | None = None) -> FastAPI:
     def health() -> dict[str, str]:
         return {"status": "ok", "version": "0.1.0"}
 
+    @app.get("/ready")
+    def ready(response: Response) -> dict:
+        """Whether session storage answers and which coach providers are set up; 503 if storage is down.
+
+        /health stays a cheap liveness check (the Cloudflare Worker polls it while the container boots); this
+        touches the database, so call it from monitoring rather than in a tight loop. No URLs, keys or errors
+        are returned: a database error can quote its connection string.
+        """
+        kind = "memory" if database is None else {
+            SqliteDatabase: "sqlite", PostgresDatabase: "postgres"}.get(type(database), "custom")
+        try:
+            store.ping_storage()
+            reachable = True
+        except Exception:
+            reachable = False
+        try:
+            coaches, _ = configured_coaches()
+        except Unconfigured:
+            coaches = []
+        if not reachable:
+            response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        return {
+            "status": "ready" if reachable else "unavailable",
+            "version": "0.1.0",
+            "storage": {"kind": kind, "reachable": reachable},
+            "coaching": {"configured": bool(coaches),
+                         "providers": [{"provider": name, "model": model} for (name, model, _), _ in coaches]},
+            "transcription": {"scribe": bool(os.getenv("ELEVENLABS_API_KEY")), "local": transcriber is not None},
+        }
+
     @app.post("/api/v1/analyse", response_model=AnalysisResult)
     def analyse(request: AnalyseInput) -> AnalysisResult:
         return analyse_turn(TurnInput(speaker=request.speaker, text=request.text), request.product)
@@ -119,6 +155,14 @@ def create_app(transcriber: Transcriber | None = None) -> FastAPI:
     def get_session(session_id: str) -> SessionView:
         try:
             return store.read(session_id)
+        except MissingSession:
+            raise HTTPException(status_code=404, detail="Session not found") from None
+
+    @app.delete("/api/v1/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+    def delete_session(session_id: str) -> None:
+        """Remove the call's transcript, turns, coaching and timings for good, e.g. when consent is withdrawn."""
+        try:
+            store.delete(session_id)
         except MissingSession:
             raise HTTPException(status_code=404, detail="Session not found") from None
 

@@ -4,6 +4,8 @@ from array import array
 from dataclasses import dataclass
 from math import sqrt
 from sys import byteorder
+from time import monotonic
+from typing import Callable
 
 
 SAMPLE_RATE = 16000
@@ -13,6 +15,11 @@ FRAME_MS = 100
 ENDPOINT_MS = 2000
 MAX_UTTERANCE_MS = 20000
 LOW_ENERGY_THRESHOLD = 0.005  # Normalized RMS; heuristic, not voice activity proof.
+# Capture sends one 3200-byte frame per 100 ms. These limits are far above that so real capture never meets them,
+# even catching up after a stalled tab (the extension gives up at 512 kB buffered), but stop a client that floods.
+MAX_MESSAGE_BYTES = 64 * 1024
+MESSAGE_BURST = 600  # A minute of frames at once.
+MESSAGES_PER_SECOND = 50  # Five times real time, sustained.
 
 
 @dataclass(frozen=True)
@@ -98,3 +105,27 @@ class AudioBuffer:
         self._active = False
         self._quiet_start = None
         return window, pause
+
+
+class MessageLimit:
+    """Size cap and token bucket for one capture socket's messages, measured on arrival."""
+
+    def __init__(self, clock: Callable[[], float] = monotonic) -> None:
+        self._clock = clock
+        self._tokens = float(MESSAGE_BURST)
+        self._at = clock()
+
+    def check(self, message: dict) -> tuple[str, str] | None:
+        """None, or the (error code, close reason) for a message that breaks a limit."""
+        data = message.get("bytes")
+        if data is None:
+            data = (message.get("text") or "").encode()
+        if len(data) > MAX_MESSAGE_BYTES:
+            return "audio_frame_too_large", f"Capture messages are limited to {MAX_MESSAGE_BYTES} bytes"
+        now = self._clock()
+        self._tokens = min(MESSAGE_BURST, self._tokens + (now - self._at) * MESSAGES_PER_SECOND)
+        self._at = now
+        if self._tokens < 1:
+            return "audio_rate_exceeded", f"Capture messages are limited to {MESSAGES_PER_SECOND} per second"
+        self._tokens -= 1
+        return None

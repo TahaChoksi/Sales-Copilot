@@ -28,14 +28,38 @@ async function loadBackend(): Promise<void> {
     // No extension storage (tests): stay on the local backend.
   }
 }
+// A hosted backend sits behind Cloudflare Access. Without Chrome's permission for its host, or with the Access login
+// missing or expired, requests fail in ways that look like an outage; these errors say what to do instead.
+class AccessError extends Error {}
+const permissionMessage = () => `Chrome hasn't allowed this extension to reach ${new URL(API).host}. `
+  + "Open Change address, select Save address and choose Allow when Chrome asks.";
+const signInMessage = () => `Your Cloudflare Access sign-in for ${new URL(API).host} is missing or has expired. `
+  + `Select Sign in to Pitch Lens under Change address (or open ${API}/ in a Chrome tab), sign in, then try again.`;
+// Access answers a missing or expired login with a redirect to its login page (opaque, since requests don't follow
+// it), a 401 or 403, or that page's HTML, where the API always answers JSON.
+function signInNeeded(response: Response, origin: string): boolean {
+  if (response.type === "opaqueredirect" || response.status === 401 || response.status === 403) return true;
+  if (response.redirected && response.url && !response.url.startsWith(origin + "/")) return true;
+  return /text\/html/i.test(response.headers?.get("content-type") ?? "");
+}
+async function hostAllowed(): Promise<boolean> {
+  try { return await chrome.permissions.contains({origins: [API + "/*"]}); }
+  catch { return true; } // No permissions API (tests): the request itself says what's wrong.
+}
 // Every request carries the Cloudflare Access login cookie when the backend is hosted.
 async function call(path: string, init: RequestInit = {}): Promise<Response> {
   await backendReady;
-  return fetch(API + path, {credentials: "include", ...init});
+  if (API === LOCAL_API) return fetch(API + path, {credentials: "include", ...init});
+  if (!await hostAllowed()) throw new AccessError(permissionMessage());
+  const response = await fetch(API + path, {credentials: "include", redirect: "manual", ...init});
+  if (signInNeeded(response, API)) throw new AccessError(signInMessage());
+  return response;
 }
 const unreachable = () => API === LOCAL_API
   ? "Can't reach Pitch Lens on this computer. Start it on port 8000, or set your hosted address under Change address."
-  : `Can't reach ${API}. Open it in a Chrome tab to sign in, then check again.`;
+  : `Can't reach ${API}. If it's running, your Cloudflare Access sign-in may have expired: open it in a Chrome tab to sign in, then check again.`;
+// The access error's own instructions when there is one, otherwise the fallback.
+const explain = (error: unknown, fallback: string) => error instanceof AccessError ? error.message : fallback;
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const form = $<HTMLFormElement>("capture-form");
 const statusElement = $("status");
@@ -111,7 +135,11 @@ type Source = {stream: MediaStream; socket: WebSocket; context?: AudioContext;
   label: AudioLabel;
   playback?: AudioContext;
   worklet?: AudioWorkletNode; source?: MediaStreamAudioSourceNode; stopped: Promise<boolean>;
-  finish: (confirmed: boolean) => void; flushed?: () => void; sent: number; acknowledgedMs: number};
+  finish: (confirmed: boolean) => void; flushed?: () => void; sent: number; acknowledgedMs: number;
+  // Reconnecting: the socket's path and speaker, whether it was ever ready, the try count and pending timer, and the
+  // audio missed while disconnected and acknowledged by earlier sockets.
+  path: string; role: Speaker; established: boolean; reconnecting: boolean; retries: number;
+  retryTimer?: ReturnType<typeof setTimeout>; missedMs: number; carriedMs: number};
 const sources: Source[] = [];
 let sessionId: string | null = null;
 let stopping = false;
@@ -131,7 +159,8 @@ async function attachSession(id: string): Promise<void> {
   $<HTMLAnchorElement>("workspace-link").href = API + "/coach?session=" + encodeURIComponent(id);
   try {
     await chrome.sidePanel.setOptions({tabId: meetingTabId(), enabled: true,
-      path: "panel.html?session=" + encodeURIComponent(id) + "&backend=" + encodeURIComponent(API)});
+      path: "panel.html?session=" + encodeURIComponent(id) + "&backend=" + encodeURIComponent(API)
+        + "&audio=" + encodeURIComponent($<HTMLSelectElement>("provider").value)});
     $<HTMLButtonElement>("panel").disabled = false;
   } catch {
     $<HTMLButtonElement>("panel").disabled = true;
@@ -179,11 +208,20 @@ async function checkReadiness(): Promise<void> {
     extension_origin: location.origin});
   let response;
   try { response = await call("/api/v2/capture/readiness?" + query, {signal: AbortSignal.timeout(5000)}); }
-  catch { throw Error(unreachable()); }
+  catch (error) { throw Error(explain(error, unreachable())); }
   if (!response.ok) throw Error(response.status === 403 ? unreachable() : "Update and restart the backend, then retry capture.");
-  const {blockers, warnings} = await response.json();
+  const {blockers, warnings, data_flow} = await response.json();
   $("readiness").textContent = warnings.join(" ");
+  $("consent-flow").textContent = consentFlow($<HTMLSelectElement>("provider").value, data_flow?.reviewed_text_and_facts ?? []);
   if (blockers.length) throw Error(blockers.join(" "));
+}
+
+// While recording, the page keeps saying who agreed and where the words go, not only on the setup page.
+function consentFlow(provider: string, coaches: string[]): string {
+  const audio = provider === "local" ? "Audio stays on this computer." : "Meeting audio goes to ElevenLabs Scribe.";
+  // Where the words go matters to the rep; the exact model doesn't, so model ids in brackets are left out.
+  const named = coaches.map(name => name.replace(/ \([^)]*\)/g, "")).filter(name => !/^Nowhere/.test(name));
+  return audio + (named.length ? " Final lines and your facts go to " + named.join(", or if unavailable, ") + " for coaching." : "");
 }
 
 function append(id: string, text: string): void {
@@ -291,9 +329,10 @@ function showTranscript(data: RecordEvent, label: string): {item: HTMLElement; w
         if (isScribe && reviewed.turn && speaker === "customer") {
           coachLine(item, transcript, reviewed.turn, reviewSessionId, data.segment.start_ms ?? 0);
         }
-      }).catch(() => {
+      }).catch((error: unknown) => {
         chips.forEach(chip => { chip.disabled = false; });
-        statusElement.textContent = "Review could not be applied. The session may have ended or this transcript was already analysed.";
+        statusElement.textContent = explain(error,
+          "Review could not be applied. The session may have ended or this transcript was already analysed.");
       });
     };
     chips.forEach(chip => { chip.onclick = () => confirmAs(chip.dataset.speaker!); });
@@ -309,6 +348,7 @@ function showTranscript(data: RecordEvent, label: string): {item: HTMLElement; w
 // and the reply in the dark card pinned at the top of the call, which always answers the newest coached line.
 let latestCoached = -1;
 let coachedCount = 0;
+let citeCount = 0;
 function coachLine(item: HTMLElement, words: HTMLElement, turn: {turn_id: string; text: string}, reviewSessionId: string,
   start: number): void {
   const order = coachedCount++;
@@ -318,7 +358,9 @@ function coachLine(item: HTMLElement, words: HTMLElement, turn: {turn_id: string
   item.append(note);
   void post(`/api/v2/sessions/${reviewSessionId}/analysis`, {turn_id: turn.turn_id}, 100000).then(result => {
     showCoaching(item, words, turn, result.advice as Advice, order, start, note);
-  }).catch(() => { note.textContent = "Coaching didn't answer. Coach this line again in the Meet panel."; });
+  }).catch((error: unknown) => {
+    note.textContent = explain(error, "Coaching didn't answer. Coach this line again in the Meet panel.");
+  });
 }
 type Advice = {suggested_reply: string | null; findings: SampleFinding[]; reply_parts?: ReplyPart[]};
 type ReplyPart = {start: number; end: number; quotes: string[]};
@@ -326,7 +368,10 @@ function showCoaching(item: HTMLElement, words: HTMLElement, turn: {text: string
   start: number, existing?: HTMLElement): void {
     const note = existing ?? document.createElement("p");
     if (!existing) item.append(note);
-    const {parts, spans} = markText(turn.text, advice.findings);
+    // Marks are numbered across the whole call, in the order lines are coached, so no two lines share a number.
+    const base = citeCount;
+    const {parts, spans} = markText(turn.text, advice.findings, base);
+    citeCount += spans.length;
     words.replaceChildren(...parts);
     item.className += " is-coached";
     note.className = "suggestion";
@@ -340,11 +385,11 @@ function showCoaching(item: HTMLElement, words: HTMLElement, turn: {text: string
     answered = item;
     const facts = ($<HTMLTextAreaElement>("facts").value ?? "").split("\n");
     const reply = advice.suggested_reply;
-    const {parts: replyParts, quoted} = citedParts(reply ?? "", advice.reply_parts ?? [], spans, facts);
+    const {parts: replyParts, quoted} = citedParts(reply ?? "", advice.reply_parts ?? [], spans, facts, base);
     if (reply) $("live-reply").replaceChildren(...replyParts);
     else $("live-reply").textContent = "Nothing to suggest for this line. Keep listening.";
     $("live-based").replaceChildren(...(reply && spans.length
-      ? ["Based on", ...spans.map(([, f], i) => cite(i + 1, KIND_NAMES[f.kind] ? f.kind : "sample"))] : []));
+      ? ["Based on", ...spans.map(([, f], i) => cite(base + i + 1, KIND_NAMES[f.kind] ? f.kind : "sample"))] : []));
     $("live-fact").hidden = !quoted;
     $("live-copy").hidden = !reply;
     $("live-card").hidden = false;
@@ -391,24 +436,103 @@ function sourceStatus(label: AudioLabel, text: string): void {
   $(label === "Microphone" ? "level-mic" : "level-tab").textContent = text;
 }
 
+// A capture socket that drops mid-call reconnects to the same session, with a fresh source ID because the backend
+// wants a new one for each continuous stream, backing off 1, 2, 4, 8 then 15 s. Audio recorded while disconnected is
+// counted and dropped rather than queued, so memory stays bounded and the transcript's timing stays honest.
+const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 15000];
+// Closes worth retrying: the network or a proxy dropped the connection (1001, 1005, 1006, 1014), or the server
+// failed, restarted or asked to try again later (1011, 1012, 1013). Any other close, such as a policy close (1008)
+// for a broken rule or an ended session, or a frame too big (1009), stops capture with its reason.
+const RETRY_CLOSES = new Set([1001, 1005, 1006, 1011, 1012, 1013, 1014]);
+// After these errors the server keeps the session and closes with 1011 or 1013 ("reconnect with a new source_id"),
+// so the close that follows is retried instead of ending capture.
+const RETRY_ERRORS = new Set([
+  "scribe_unavailable", "scribe_disconnected", "scribe_timeout", "scribe_rate_limited",
+  "scribe_session_time_limit_exceeded",
+]);
+
+function closeMessage(code: number, reason: string): string {
+  if (code === 1008 && /session/i.test(reason)) return "This session ended on the server, so capture stopped. Review the call below.";
+  if (code === 1008 && /origin/i.test(reason)) {
+    return `Pitch Lens refused this extension. Set SALES_COPILOT_EXTENSION_ORIGIN to ${location.origin}, restart it, then start capture again.`;
+  }
+  if (code === 1008 || code === 1009) {
+    return "Pitch Lens refused the audio stream (too much audio at once, or a frame it won't accept). Capture stopped; start it again.";
+  }
+  return "Audio connection closed unexpectedly. Capture stopped; pending audio may be incomplete.";
+}
+const connectError = () => API === LOCAL_API
+  ? "Cannot connect to the local audio service. Check the server and extension origin setting."
+  : `Cannot open the audio connection to ${new URL(API).host}. If your Cloudflare Access sign-in expired, open ${API}/ `
+    + "in a Chrome tab to sign in, then start capture again.";
+const lostMessage = () => "Lost the connection to Pitch Lens and couldn't reconnect, so capture stopped. "
+  + (API === LOCAL_API ? "Check that it's still running, then start capture again."
+    : `If your Cloudflare Access sign-in expired, open ${API}/ in a Chrome tab to sign in, then start capture again.`);
+
 async function connectSource(stream: MediaStream, role: Speaker, label: AudioLabel, playback?: AudioContext): Promise<void> {
   const scribe = $<HTMLSelectElement>("provider").value === "scribe";
   const path = scribe ? `/api/v2/sessions/${sessionId}/scribe` : `/api/v1/sessions/${sessionId}/audio`;
-  const socket = new WebSocket(WS + path);
-  const partial = $(label === "Microphone" ? "partial-mic" : "partial-tab");
   let finish!: (confirmed: boolean) => void;
   const stopped = new Promise<boolean>((resolve) => { finish = resolve; });
   sourceStatus(label, "Connecting…");
-  const source: Source = {stream, socket, stopped, finish, playback, label, sent: 0, acknowledgedMs: 0};
+  const source: Source = {stream, socket: new WebSocket(WS + path), stopped, finish, playback, label, sent: 0, acknowledgedMs: 0,
+    path, role, established: false, reconnecting: false, retries: 0, missedMs: 0, carriedMs: 0};
   sources.push(source);
-  const ready = new Promise<void>((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error("The local transcription service did not become ready.")), 15000);
+  await listen(source);
+  if (stopping || captureError) throw new Error("Capture startup was interrupted.");
+  const context = new AudioContext({sampleRate: 16000});
+  source.context = context;
+  if (context.sampleRate !== 16000) throw new Error("This browser did not provide the required 16 kHz audio context.");
+  await context.audioWorklet.addModule("build/pcm-worklet.js");
+  const input = context.createMediaStreamSource(stream);
+  const worklet = new AudioWorkletNode(context, "pcm-capture");
+  source.source = input; source.worklet = worklet;
+  worklet.port.onmessage = (event) => {
+    if (!(event.data instanceof ArrayBuffer)) { source.flushed?.(); return; }
+    showLevel(label, event.data);
+    const socket = source.socket;
+    // Disconnected: the frame is dropped and counted. A socket that is closing gets its close event next.
+    if (source.reconnecting || socket.readyState !== WebSocket.OPEN) { source.missedMs += 100; return; }
+    if (!stopping && (socket.bufferedAmount > 512000 || source.sent * 100 - source.acknowledgedMs > 5000)) {
+      fail("Transcription cannot keep up. Capture stopped rather than dropping audio silently."); return;
+    }
+    socket.send(event.data); source.sent++;
+  };
+  input.connect(worklet);
+  const silent = context.createGain(); silent.gain.value = 0;
+  worklet.connect(silent).connect(context.destination);
+  for (const track of stream.getTracks()) track.onended = () => fail("An audio source ended. Capture stopped.");
+  await context.resume();
+  if (context.state !== "running") throw new Error(`${label} audio could not start. Restart capture in Chrome.`);
+}
+
+// Handles the source's current socket until it is ready; afterwards its close decides whether to reconnect.
+function listen(source: Source): Promise<void> {
+  const {socket, label} = source;
+  const partial = $(label === "Microphone" ? "partial-mic" : "partial-tab");
+  source.sent = 0;
+  return new Promise<void>((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      reject(new Error("The local transcription service did not become ready."));
+      // A reconnect that never becomes ready counts as a dropped connection.
+      if (source.established && socket === source.socket) {
+        socket.onclose = socket.onerror = socket.onmessage = null;
+        socket.close();
+        dropped(source, 1006, "", true);
+      }
+    }, 15000);
     socket.onopen = () => socket.send(JSON.stringify({type: "start", source_id: crypto.randomUUID(),
-      speaker: role, sample_rate: 16000, consent_confirmed: true,
+      speaker: source.role, sample_rate: 16000, consent_confirmed: true,
       enable_coaching: $<HTMLInputElement>("coaching").checked}));
     socket.onmessage = (event) => {
+      if (socket !== source.socket) return;
       const message = JSON.parse(event.data as string);
-      if (message.type === "audio_ready") { clearTimeout(timeout); resolve(); }
+      if (message.type === "audio_ready") {
+        clearTimeout(timeout);
+        if (source.reconnecting) reconnected(source);
+        source.established = true;
+        resolve();
+      }
       if (message.type === "audio_ack") {
         const received = message.received_ms as number;
         if (Math.floor(received / 1000) !== Math.floor(source.acknowledgedMs / 1000)) {
@@ -427,6 +551,8 @@ async function connectSource(stream: MediaStream, role: Speaker, label: AudioLab
       }
       if (message.type === "audio_stopped") source.finish(true);
       if (message.type === "error") {
+        // A passing upstream failure: the close that follows reconnects.
+        if (source.established && !stopping && RETRY_ERRORS.has(message.code)) return;
         clearTimeout(timeout);
         const recovery: Record<string, string> = {
           scribe_auth_error: "Check the ElevenLabs key and its speech recognition permissions.",
@@ -434,6 +560,10 @@ async function connectSource(stream: MediaStream, role: Speaker, label: AudioLab
           scribe_rate_limited: "ElevenLabs is rate limiting capture. Wait before restarting.",
           scribe_unaccepted_terms: "Review Scribe terms in the ElevenLabs dashboard.",
           scribe_session_time_limit_exceeded: "Scribe reached its session limit. Resume with a new stream.",
+          scribe_key_missing: "Set ELEVENLABS_API_KEY on the backend and restart it, then start capture again.",
+          scribe_unexpected_response: "Scribe sent a reply Pitch Lens couldn't use. Start capture again; if it repeats, switch to local transcription.",
+          audio_frame_too_large: "Pitch Lens refused an audio frame that was too large. Start capture again.",
+          audio_rate_exceeded: "Pitch Lens refused audio arriving too fast. Start capture again.",
         };
         const error = new Error(recovery[message.code] || `Audio service: ${String(message.code)}. Review capture and retry.`);
         reject(error);
@@ -441,42 +571,62 @@ async function connectSource(stream: MediaStream, role: Speaker, label: AudioLab
       }
     };
     socket.onerror = () => {
+      // Once capture is running, the close event that follows decides whether to reconnect.
+      if (source.established) return;
       clearTimeout(timeout);
-      reject(new Error("Cannot connect to the local audio service. Check the server and extension origin setting."));
+      reject(new Error(connectError()));
       if (!stopping && sources.includes(source)) fail("Audio connection failed. Capture stopped.");
     };
-    socket.onclose = () => {
+    socket.onclose = (event) => {
       clearTimeout(timeout);
+      if (socket !== source.socket) return;
       if (sources.includes(source)) partial.textContent = "";
-      source.finish(false);
       reject(new Error("Audio service closed before becoming ready."));
-      if (!stopping && sources.includes(source)) fail("Audio connection closed unexpectedly. Capture stopped; pending audio may be incomplete.");
+      const code = event?.code ?? 1006;
+      const reason = event?.reason ?? "";
+      if (source.established) { dropped(source, code, reason, RETRY_CLOSES.has(code)); return; }
+      source.finish(false);
+      if (!stopping && sources.includes(source)) fail(closeMessage(code, reason));
     };
   });
-  await ready;
-  if (stopping || captureError) throw new Error("Capture startup was interrupted.");
-  const context = new AudioContext({sampleRate: 16000});
-  source.context = context;
-  if (context.sampleRate !== 16000) throw new Error("This browser did not provide the required 16 kHz audio context.");
-  await context.audioWorklet.addModule("build/pcm-worklet.js");
-  const input = context.createMediaStreamSource(stream);
-  const worklet = new AudioWorkletNode(context, "pcm-capture");
-  source.source = input; source.worklet = worklet;
-  worklet.port.onmessage = (event) => {
-    if (!(event.data instanceof ArrayBuffer)) { source.flushed?.(); return; }
-    showLevel(label, event.data);
-    if (socket.readyState !== WebSocket.OPEN) { fail("Audio connection lost. Capture stopped."); return; }
-    if (!stopping && (socket.bufferedAmount > 512000 || source.sent * 100 - source.acknowledgedMs > 5000)) {
-      fail("Transcription cannot keep up. Capture stopped rather than dropping audio silently."); return;
-    }
-    socket.send(event.data); source.sent++;
-  };
-  input.connect(worklet);
-  const silent = context.createGain(); silent.gain.value = 0;
-  worklet.connect(silent).connect(context.destination);
-  for (const track of stream.getTracks()) track.onended = () => fail("An audio source ended. Capture stopped.");
-  await context.resume();
-  if (context.state !== "running") throw new Error(`${label} audio could not start. Restart capture in Chrome.`);
+}
+
+// The current socket of a running source went away: reconnect after a delay, or stop capture and say why.
+function dropped(source: Source, code: number, reason: string, retry: boolean): void {
+  if (stopping || !sources.includes(source)) { source.finish(false); return; }
+  if (!retry || source.retries >= RECONNECT_DELAYS_MS.length) {
+    source.reconnecting = false;
+    source.finish(false);
+    fail(retry ? lostMessage() : closeMessage(code, reason));
+    return;
+  }
+  // "Try again later" (1013) waits at least 5 s.
+  const delay = Math.max(RECONNECT_DELAYS_MS[source.retries], code === 1013 ? 5000 : 0);
+  source.retries++;
+  source.reconnecting = true;
+  source.carriedMs += source.acknowledgedMs;
+  source.acknowledgedMs = 0;
+  sourceStatus(source.label, `Reconnecting · try ${source.retries} of ${RECONNECT_DELAYS_MS.length}`);
+  statusElement.textContent = `Lost the connection to Pitch Lens. Reconnecting in ${Math.round(delay / 1000)} s; `
+    + "audio until then won't be transcribed.";
+  source.retryTimer = setTimeout(() => {
+    source.retryTimer = undefined;
+    if (stopping || !sources.includes(source)) return;
+    source.socket = new WebSocket(WS + source.path);
+    // A failed try is handled by its own close or timeout, which schedules the next one.
+    listen(source).catch(() => {});
+  }, delay);
+}
+
+function reconnected(source: Source): void {
+  source.reconnecting = false;
+  source.retries = 0;
+  sourceStatus(source.label, "Listening");
+  const missed = Math.round(source.missedMs / 1000);
+  source.missedMs = 0;
+  statusElement.textContent = "Reconnected. " + (missed
+    ? `About ${missed} s of ${source.label.toLowerCase()} audio was missed while disconnected.`
+    : "No audio was missed.");
 }
 
 async function stopCapture(): Promise<void> {
@@ -485,6 +635,13 @@ async function stopCapture(): Promise<void> {
   setPhase("stopping");
   statusElement.textContent = captureError ?? "Stopping capture and finishing buffered speech…";
   await Promise.all(sources.map(async (source) => {
+    // Stopped while waiting to reconnect: no new try starts, and a try in flight is closed below.
+    clearTimeout(source.retryTimer);
+    source.retryTimer = undefined;
+    if (source.reconnecting) {
+      source.reconnecting = false;
+      captureError ??= "Capture stopped while reconnecting, so audio since the connection dropped wasn't transcribed. Review the last lines.";
+    }
     if (source.worklet && source.context?.state === "running") {
       const flushed = new Promise<void>((resolve) => { source.flushed = resolve; });
       source.worklet.port.postMessage({type: "flush"});
@@ -506,7 +663,7 @@ async function stopCapture(): Promise<void> {
     }
     source.socket.close();
     showLevel(source.label);
-    sourceStatus(source.label, "Stopped · " + clock(source.acknowledgedMs) + " captured");
+    sourceStatus(source.label, "Stopped · " + clock(source.carriedMs + source.acknowledgedMs) + " captured");
   }));
   sources.length = 0;
   form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input,select,textarea")
@@ -553,6 +710,7 @@ form.addEventListener("submit", (event) => {
         const id = session.session_id as string;
         await chrome.storage.session.set({[meetingKey()]: id});
         $("transcripts").replaceChildren();
+        citeCount = 0;
         $("pauses").replaceChildren();
         $("empty-transcript").hidden = false;
         await attachSession(id);
@@ -596,9 +754,9 @@ async function endSession(discardPendingReviews: boolean): Promise<void> {
     response = await call(`/api/v1/sessions/${sessionId}/end`, {method: "POST",
       headers: {"Content-Type": "application/json"}, signal: AbortSignal.timeout(10000),
       body: JSON.stringify({discard_pending_reviews: discardPendingReviews})});
-  } catch {
+  } catch (error) {
     endButton.disabled = false;
-    statusElement.textContent = "Could not end the session. Check the local server.";
+    statusElement.textContent = explain(error, "Could not end the session. Check the local server.");
     return;
   }
   if (response.status === 409) {
@@ -633,7 +791,12 @@ async function endSession(discardPendingReviews: boolean): Promise<void> {
 window.addEventListener("pagehide", () => {
   // Closing the page stops devices immediately. An abrupt close cannot reliably
   // finish a final transcript or end the session; use the Stop button normally.
-  for (const source of sources) { source.stream.getTracks().forEach((track) => track.stop()); source.socket.close(); }
+  for (const source of sources) {
+    clearTimeout(source.retryTimer);
+    source.socket.onclose = null;
+    source.stream.getTracks().forEach((track) => track.stop());
+    source.socket.close();
+  }
 });
 
 $("panel").addEventListener("click", () => {
@@ -644,8 +807,8 @@ $("panel").addEventListener("click", () => {
 
 window.addEventListener("DOMContentLoaded", () => {
   startButton.disabled = true;
-  void restoreSession().then(() => { startButton.disabled = false; }).catch(() => {
-    statusElement.textContent = "Could not restore the previous session. Start the backend and reload this page.";
+  void restoreSession().then(() => { startButton.disabled = false; }).catch((error: unknown) => {
+    statusElement.textContent = explain(error, "Could not restore the previous session. Start the backend and reload this page.");
   });
 });
 
@@ -681,7 +844,8 @@ function cite(n: number, kind: string): HTMLElement {
   return badge;
 }
 // A customer line with each quoted piece of evidence highlighted and numbered, in the order it was said.
-function markText(customer: string, findings: SampleFinding[]): {parts: (Node | string)[]; spans: [number, SampleFinding][]} {
+// Numbers start after `base`, so a whole call can share one sequence.
+function markText(customer: string, findings: SampleFinding[], base = 0): {parts: (Node | string)[]; spans: [number, SampleFinding][]} {
   const spans: [number, SampleFinding][] = [];
   for (const finding of findings) {
     const at = finding.quote ? customer.indexOf(finding.quote) : -1;
@@ -693,7 +857,7 @@ function markText(customer: string, findings: SampleFinding[]): {parts: (Node | 
   spans.forEach(([at, finding], index) => {
     const mark = document.createElement("mark");
     mark.dataset.kind = KIND_NAMES[finding.kind] ? finding.kind : "sample";
-    mark.dataset.n = String(index + 1);
+    mark.dataset.n = String(base + index + 1);
     mark.style.setProperty("--i", String(index));
     mark.textContent = finding.quote;
     parts.push(customer.slice(cursor, at), mark);
@@ -704,7 +868,7 @@ function markText(customer: string, findings: SampleFinding[]): {parts: (Node | 
 }
 // The reply with the rep's approved facts dotted where it quotes them as written.
 // The reply with each cited part numbered where it ends, matching the numbers on the customer's words.
-function citedParts(reply: string, replyParts: ReplyPart[], spans: [number, SampleFinding][], facts: string[]
+function citedParts(reply: string, replyParts: ReplyPart[], spans: [number, SampleFinding][], facts: string[], base = 0
 ): {parts: (Node | string)[]; quoted: boolean} {
   const out: (Node | string)[] = [];
   let cursor = 0, quoted = false;
@@ -715,13 +879,13 @@ function citedParts(reply: string, replyParts: ReplyPart[], spans: [number, Samp
     out.push(...plain(reply.slice(cursor, part.start)));
     const span = document.createElement("span");
     span.className = "part";
-    span.dataset.n = ns.map(i => i + 1).join(" ");
+    span.dataset.n = ns.map(i => base + i + 1).join(" ");
     span.style.setProperty("--i", String(index));
     const badges = document.createElement("span");
     badges.className = "part-cites";
     badges.setAttribute("aria-label", "answers " + ns.map(i => "their " + (KIND_NAMES[spans[i][1].kind] ?? "point").toLowerCase()
       + ", “" + (spans[i][1].quote.length > 48 ? spans[i][1].quote.slice(0, 46) + "…" : spans[i][1].quote) + "”").join(" and "));
-    badges.append(...ns.map(i => cite(i + 1, KIND_NAMES[spans[i][1].kind] ? spans[i][1].kind : "sample")));
+    badges.append(...ns.map(i => cite(base + i + 1, KIND_NAMES[spans[i][1].kind] ? spans[i][1].kind : "sample")));
     span.append(...plain(reply.slice(part.start, part.end)), badges);
     out.push(span);
     cursor = part.end;
@@ -803,7 +967,7 @@ async function preCallCheck(): Promise<void> {
     const query = new URLSearchParams({provider: $<HTMLSelectElement>("provider").value, extension_origin: location.origin});
     let response: Response;
     try { response = await call("/api/v2/capture/readiness?" + query, {signal: AbortSignal.timeout(5000)}); }
-    catch { row("connection", "is-fail", unreachable()); return; }
+    catch (error) { row("connection", "is-fail", explain(error, unreachable())); return; }
     if (!response.ok) {
       row("connection", "is-fail", response.status === 403 ? unreachable() : "This Pitch Lens is out of date. Update and restart it, then check again.");
       return;
@@ -830,7 +994,8 @@ async function preCallCheck(): Promise<void> {
         ...(own ? {headers: {"Content-Type": "application/json"}, body: JSON.stringify({product: {name: product, facts}})} : {})});
     }
     catch (error) {
-      row("coaching", "is-fail", error instanceof Error && error.name === "TimeoutError"
+      row("coaching", "is-fail", error instanceof AccessError ? "Not ready. " + error.message
+        : error instanceof Error && error.name === "TimeoutError"
         ? "Not ready. No answer within 100 s." : "Not ready. The connection dropped while the model was answering.");
       return;
     }

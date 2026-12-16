@@ -6,7 +6,9 @@ import {fakeDocument} from './fake-dom.mjs';
 
 const script = readFileSync(new URL('../build/capture.js', import.meta.url), 'utf8');
 
-function capturePage() {
+// The capture page with fake sockets and audio. Timers are manual: `timers` lists every one set, and a test fires one
+// by calling its `fn`, so reconnect delays are checked without waiting for them.
+function capturePage({chrome, api} = {}) {
   const elements = new Map();
   function element(id) {
     if (!elements.has(id)) elements.set(id, {addEventListener() {}, querySelectorAll: () => []});
@@ -14,16 +16,25 @@ function capturePage() {
   }
   const sockets = [];
   class Socket {
+    static CONNECTING = 0;
     static OPEN = 1;
     readyState = 1;
     sent = [];
-    constructor() { sockets.push(this); }
-    send(message) { this.sent.push(JSON.parse(message)); }
+    constructor(url) { this.url = url; sockets.push(this); }
+    send(message) { this.sent.push(typeof message === 'string' ? JSON.parse(message) : message); }
     close() { this.readyState = 3; }
+    // The connection drops or the server closes it.
+    drop(code, reason = '') { this.readyState = 3; this.onclose?.({code, reason}); }
+    ready() { this.onmessage({data: JSON.stringify({type: 'audio_ready'})}); }
   }
+  const timers = [];
+  const worklets = [];
   const context = vm.createContext({
-    document: {getElementById: element}, location: {origin: 'local'},
-    window: {addEventListener() {}}, WebSocket: Socket, clearTimeout, setTimeout,
+    document: {getElementById: element}, location: {origin: 'local'}, URL, crypto,
+    window: {addEventListener() {}}, WebSocket: Socket,
+    setTimeout: (fn, ms) => { const timer = {fn, ms, cleared: false}; timers.push(timer); return timer; },
+    clearTimeout: timer => { if (timer) timer.cleared = true; },
+    ...(chrome ? {chrome} : {}),
     AudioContext: class {
       state = 'running';
       sampleRate = 16000;
@@ -34,6 +45,7 @@ function capturePage() {
       close() {}
     },
     AudioWorkletNode: class {
+      constructor() { worklets.push(this); }
       port = {postMessage: ({type}) => {
         assert.equal(type, 'flush');
         queueMicrotask(() => this.port.onmessage({data: {type: 'flushed'}}));
@@ -42,17 +54,24 @@ function capturePage() {
     },
   });
   vm.runInContext(script, context);
+  if (api) vm.runInContext(`useBackend(${JSON.stringify(api)})`, context);
   async function start() {
     const track = {stopped: false, stop() { this.stopped = true; }};
     const ready = context.connectSource({getTracks: () => [track]}, null, 'Meeting tab');
     const socket = sockets.at(-1);
-    socket.onmessage({data: JSON.stringify({type: 'audio_ready'})});
+    socket.ready();
     await ready;
     return {socket, track};
   }
+  // A 100 ms frame from the worklet, made in the page's realm so it passes its ArrayBuffer check.
+  const frame = () => worklets.at(-1).port.onmessage({data: vm.runInContext('new ArrayBuffer(3200)', context)});
+  // Reconnect timers still waiting: the ones that open a new socket, neither fired nor cleared.
+  const pending = () => timers.filter(timer => !timer.cleared && !timer.fired && /new WebSocket/.test(String(timer.fn)));
+  const fire = timer => { timer.fired = true; timer.fn(); };
   return {start, stop: () => context.stopCapture(), status: () => element('status').textContent,
-    tabStatus: () => element('level-tab').textContent};
+    tabStatus: () => element('level-tab').textContent, sockets, timers, pending, fire, frame, context};
 }
+const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)); };
 
 for (const confirmed of [true, false]) {
   test('capture stop with final acknowledgement ' + confirmed, async () => {
@@ -83,6 +102,188 @@ test('late close from a stopped socket leaves restarted capture running', async 
   first.socket.onclose();
   assert.equal(second.track.stopped, false);
   assert.deepEqual(second.socket.sent, []);
+});
+
+test('a dropped capture socket reconnects to the same session with backoff and a fresh source', async () => {
+  const page = capturePage();
+  const {socket: first} = await page.start();
+  first.onopen();
+  first.drop(1006);
+  // Nothing was queued: audio while disconnected is counted and dropped.
+  for (let i = 0; i < 12; i++) page.frame();
+  assert.equal(page.tabStatus(), 'Reconnecting · try 1 of 5');
+  assert.match(page.status(), /^Lost the connection to Pitch Lens\. Reconnecting in 1 s/);
+  assert.deepEqual(page.pending().map(timer => timer.ms), [1000]);
+  page.fire(page.pending()[0]);
+  const second = page.sockets.at(-1);
+  assert.notEqual(second, first);
+  assert.equal(second.url, first.url);
+  // A try that fails before it is ready waits twice as long for the next one.
+  second.drop(1006);
+  assert.deepEqual(page.pending().map(timer => timer.ms), [2000]);
+  page.fire(page.pending()[0]);
+  const third = page.sockets.at(-1);
+  third.onopen();
+  // The backend wants a new source ID for each continuous stream.
+  assert.notEqual(third.sent[0].source_id, first.sent[0].source_id);
+  assert.equal(third.sent[0].type, 'start');
+  third.ready();
+  assert.equal(page.tabStatus(), 'Listening');
+  assert.equal(page.status(), 'Reconnected. About 1 s of meeting tab audio was missed while disconnected.');
+  assert.deepEqual(page.pending(), []);
+  page.frame();
+  assert.equal(third.sent.filter(message => message.byteLength === 3200).length, 1);
+  assert.equal(first.sent.length, 1);
+  // A later drop starts the backoff again from 1 s, and messages from replaced sockets are ignored.
+  first.onmessage({data: JSON.stringify({type: 'audio_stopped'})});
+  third.drop(1001);
+  assert.deepEqual(page.pending().map(timer => timer.ms), [1000]);
+});
+
+test('a reconnect try that never becomes ready is abandoned for the next one', async () => {
+  const page = capturePage();
+  const {socket} = await page.start();
+  socket.drop(1006);
+  page.fire(page.pending()[0]);
+  const stuck = page.sockets.at(-1);
+  const readyTimeout = page.timers.filter(timer => timer.ms === 15000 && !timer.cleared).at(-1);
+  page.fire(readyTimeout);
+  assert.equal(stuck.readyState, 3);
+  assert.deepEqual(page.pending().map(timer => timer.ms), [2000]);
+  assert.equal(page.tabStatus(), 'Reconnecting · try 2 of 5');
+});
+
+test('reconnecting gives up after five tries with a clear reason', async () => {
+  const page = capturePage();
+  const {socket, track} = await page.start();
+  socket.drop(1006);
+  const delays = [];
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const [timer] = page.pending();
+    delays.push(timer.ms);
+    page.fire(timer);
+    page.sockets.at(-1).drop(1006);
+  }
+  assert.deepEqual(delays, [1000, 2000, 4000, 8000, 15000]);
+  await settle();
+  assert.deepEqual(page.pending(), []);
+  assert.equal(page.sockets.length, 6);
+  assert.equal(track.stopped, true);
+  assert.match(page.status(), /^Lost the connection to Pitch Lens and couldn't reconnect, so capture stopped\. Check that it's still running/);
+});
+
+for (const [code, reason, expected] of [
+  [1008, 'Session ended', /^This session ended on the server/],
+  [1008, 'Unapproved capture origin', /SALES_COPILOT_EXTENSION_ORIGIN to local/],
+  [1008, '', /refused the audio stream/],
+  [1009, '', /refused the audio stream/],
+  [1000, '', /closed unexpectedly/],
+]) {
+  test(`a ${code} close${reason ? ' (' + reason + ')' : ''} stops capture instead of reconnecting`, async () => {
+    const page = capturePage();
+    const {socket, track} = await page.start();
+    socket.drop(code, reason);
+    await settle();
+    assert.deepEqual(page.pending(), []);
+    assert.equal(page.sockets.length, 1);
+    assert.equal(track.stopped, true);
+    assert.match(page.status(), expected);
+  });
+}
+
+test('"try again later" (1013) reconnects after at least 5 s', async () => {
+  const page = capturePage();
+  const {socket} = await page.start();
+  socket.drop(1013);
+  assert.deepEqual(page.pending().map(timer => timer.ms), [5000]);
+  assert.match(page.status(), /Reconnecting in 5 s/);
+});
+
+test('a passing Scribe failure reconnects instead of stopping capture', async () => {
+  const page = capturePage();
+  const {socket, track} = await page.start();
+  socket.onmessage({data: JSON.stringify({type: 'error', code: 'scribe_unavailable'})});
+  socket.drop(1011);
+  await settle();
+  assert.equal(track.stopped, false);
+  assert.deepEqual(page.pending().map(timer => timer.ms), [1000]);
+});
+
+for (const code of ['scribe_disconnected', 'scribe_timeout', 'scribe_rate_limited']) {
+  test(`a ${code} error followed by 1013 reconnects`, async () => {
+    const page = capturePage();
+    const {socket, track} = await page.start();
+    socket.onmessage({data: JSON.stringify({type: 'error', code})});
+    socket.drop(1013);
+    await settle();
+    assert.equal(track.stopped, false);
+    assert.deepEqual(page.pending().map(timer => timer.ms), [5000]);
+  });
+}
+
+test('no reconnect after the rep stops capture', async () => {
+  const page = capturePage();
+  const {socket} = await page.start();
+  const done = page.stop();
+  await settle();
+  socket.onmessage({data: JSON.stringify({type: 'audio_stopped'})});
+  socket.drop(1006);
+  await done;
+  assert.deepEqual(page.pending(), []);
+  assert.equal(page.sockets.length, 1);
+  assert.match(page.status(), /^Audio stopped\. Review/);
+});
+
+test('stopping while a reconnect waits cancels it', async () => {
+  const page = capturePage();
+  const {socket, track} = await page.start();
+  socket.drop(1006);
+  const [timer] = page.pending();
+  await page.stop();
+  assert.equal(timer.cleared, true);
+  // Even a timer that already fired starts no new connection.
+  timer.fn();
+  assert.equal(page.sockets.length, 1);
+  assert.equal(track.stopped, true);
+  assert.match(page.status(), /^Capture stopped while reconnecting/);
+  assert.match(page.tabStatus(), /^Stopped · /);
+});
+
+test('stopping while a reconnect try is connecting closes it and tries no more', async () => {
+  const page = capturePage();
+  const {socket} = await page.start();
+  socket.drop(1006);
+  page.fire(page.pending()[0]);
+  const trying = page.sockets.at(-1);
+  trying.readyState = 0;
+  await page.stop();
+  assert.equal(trying.readyState, 3);
+  assert.deepEqual(trying.sent, []);
+  trying.drop(1006);
+  await settle();
+  assert.deepEqual(page.pending(), []);
+  assert.equal(page.sockets.length, 2);
+  assert.match(page.status(), /^Capture stopped while reconnecting/);
+});
+
+test('a hosted backend that drops for good points the rep at the Access sign-in', async () => {
+  const page = capturePage({api: 'https://copilot.example.com'});
+  const {socket} = await page.start();
+  assert.match(socket.url, /^wss:\/\/copilot\.example\.com\/api\/v1\/sessions\//);
+  socket.drop(1006);
+  for (let attempt = 0; attempt < 5; attempt++) { page.fire(page.pending()[0]); page.sockets.at(-1).drop(1006); }
+  await settle();
+  assert.match(page.status(), /couldn't reconnect.*Cloudflare Access sign-in expired, open https:\/\/copilot\.example\.com\/ in a Chrome tab/);
+});
+
+test('a hosted audio connection refused at the start says to sign in again', async () => {
+  const page = capturePage({api: 'https://copilot.example.com'});
+  const connecting = page.context.connectSource({getTracks: () => []}, null, 'Meeting tab');
+  // The Access check refuses the WebSocket upgrade, which the browser reports as an error, then a close.
+  page.sockets[0].onerror();
+  await assert.rejects(connecting, /Cannot open the audio connection to copilot\.example\.com\. If your Cloudflare Access sign-in expired/);
+  page.sockets[0].drop(1006);
+  assert.deepEqual(page.pending(), []);
 });
 
 test('reopening the same meeting restores pending reviews without capturing audio', async () => {
@@ -217,29 +418,68 @@ for (const coachingReady of [true, false]) {
   });
 }
 
-test('a saved hosted backend is used for every request, with the Access login cookie', async () => {
+// The capture page on a saved hosted backend, with the given Chrome host permission and fetch.
+function hostedPage(fetch, allowed = true) {
   const {el: element, document} = fakeDocument();
   element('provider').value = 'scribe';
-  const calls = [];
   const context = vm.createContext({
     document, location: {origin: 'chrome-extension://demo'}, URL,
-    window: {addEventListener() {}}, URLSearchParams, AbortSignal,
-    chrome: {storage: {local: {get: async () => ({backendUrl: 'https://copilot.example.com'})}}},
-    fetch: async (url, options) => {
-      calls.push([url, options.credentials]);
-      return {ok: false, status: 403, json: async () => ({})};
-    },
+    window: {addEventListener() {}}, URLSearchParams, AbortSignal, fetch,
+    chrome: {storage: {local: {get: async () => ({backendUrl: 'https://copilot.example.com'})}},
+      permissions: {contains: async ({origins}) => allowed && origins.join() === 'https://copilot.example.com/*'}},
   });
   vm.runInContext(script, context);
+  return {element, context};
+}
+const SIGN_IN = /^Your Cloudflare Access sign-in for copilot\.example\.com is missing or has expired\. Select Sign in to Pitch Lens under Change address .*sign in, then try again\.$/;
+
+test('a saved hosted backend is used for every request, with the Access login cookie', async () => {
+  const calls = [];
+  const {element, context} = hostedPage(async (url, options) => {
+    calls.push([url, options.credentials, options.redirect]);
+    return {ok: false, status: 403, json: async () => ({})};
+  });
   await context.preCallCheck();
-  assert.deepEqual(calls[0], ['https://copilot.example.com/api/v2/capture/readiness?provider=scribe&extension_origin=chrome-extension%3A%2F%2Fdemo', 'include']);
+  assert.deepEqual(calls[0], ['https://copilot.example.com/api/v2/capture/readiness?provider=scribe&extension_origin=chrome-extension%3A%2F%2Fdemo',
+    'include', 'manual']);
   // A 403 from Cloudflare Access points the rep at signing in, not at starting a local backend.
   assert.equal(element('row-connection').className, 'is-fail');
-  assert.match(element('check-connection').textContent, /Can't reach https:\/\/copilot\.example\.com\. .*sign in/);
+  assert.match(element('check-connection').textContent, SIGN_IN);
   // Nothing past the connection was checked, so those rows make no claim either way.
   assert.equal(element('row-coaching').className, '');
   assert.equal(element('backend-signin').hidden, false);
   assert.equal(element('backend-signin').href, 'https://copilot.example.com/');
+});
+
+const html = {get: name => name.toLowerCase() === 'content-type' ? 'text/html; charset=utf-8' : null};
+for (const [name, response] of [
+  ['a redirect to the Access login page', {type: 'opaqueredirect', ok: false, status: 0}],
+  ['a 401', {ok: false, status: 401}],
+  ['the login page HTML instead of JSON', {ok: true, status: 200, headers: html}],
+  ['a followed redirect to another site', {ok: true, status: 200, redirected: true,
+    url: 'https://team.cloudflareaccess.com/cdn-cgi/access/login'}],
+]) {
+  test(`${name} from a hosted backend asks the rep to sign in to Access`, async () => {
+    const {element, context} = hostedPage(async () => ({json: async () => { throw SyntaxError('not JSON'); }, ...response}));
+    await context.preCallCheck();
+    assert.equal(element('row-connection').className, 'is-fail');
+    assert.match(element('check-connection').textContent, SIGN_IN);
+  });
+}
+
+test('a hosted backend whose host permission is missing says how to grant it, without a request', async () => {
+  const {element, context} = hostedPage(async () => { throw Error('no request may be made without the permission'); }, false);
+  await context.preCallCheck();
+  assert.equal(element('check-connection').textContent, "Chrome hasn't allowed this extension to reach copilot.example.com. "
+    + 'Open Change address, select Save address and choose Allow when Chrome asks.');
+  // Starting capture and ending the session say the same.
+  await assert.rejects(context.checkReadiness(), /Chrome hasn't allowed this extension to reach copilot\.example\.com/);
+});
+
+test('a hosted backend that is down still names signing in as a possible cause', async () => {
+  const {element, context} = hostedPage(async () => { throw TypeError('Failed to fetch'); });
+  await context.preCallCheck();
+  assert.match(element('check-connection').textContent, /^Can't reach https:\/\/copilot\.example\.com\. If it's running, .*sign in/);
 });
 
 test('one tap confirms a line on the capture page, which then shows its evidence and pins the reply', async () => {
@@ -343,4 +583,48 @@ test('each cited part of the pinned reply carries the number of the words it ans
   assert.equal(part.children.at(-1).children[0].textContent, '1');
   // A part citing nothing the coach marked is shown as plain words, never with a number.
   assert.equal(reply.filter(child => typeof child !== 'string' && child.className === 'part').length, 1);
+});
+
+test('marks are numbered across the call, so a second coached line continues from the first', async () => {
+  const {el: element, document} = fakeDocument();
+  document.body = {dataset: {}};
+  const first = {turn_id: 't1', text: 'Is there a trial? We need it by January.', speaker: 'customer'};
+  const second = {turn_id: 't2', text: 'Who would set it up?', speaker: 'customer'};
+  const record = (turn, id, start) => ({segment: {source_id: 'tab', segment_id: id, is_final: true, speaker: 'customer',
+    text: turn.text, start_ms: start}, gaps: [], turn, reviewed_text: turn.text});
+  const context = vm.createContext({
+    document, clearTimeout, setTimeout,
+    location: {search: '?tab=7&meeting=%2Fdemo', origin: 'chrome-extension://demo'},
+    URLSearchParams, AbortSignal, window: {addEventListener() {}},
+    chrome: {storage: {session: {get: async key => ({[key]: 'session-demo'})}}, sidePanel: {async setOptions() {}}},
+    fetch: async path => {
+      const data = path.endsWith('/transcripts') ? {segments: [record(first, 'scribe-1', 18000), record(second, 'scribe-2', 30000)]}
+        : {status: 'active', product: {name: 'Demo', facts: []}, coaching_by_turn: {
+          t1: {advice: {suggested_reply: 'Trials last 14 days.', findings: [
+            {kind: 'question', quote: 'Is there a trial?'}, {kind: 'goal', quote: 'by January'}]}},
+          t2: {advice: {suggested_reply: 'Your admin can.', findings: [{kind: 'question', quote: 'Who would set it up?'}],
+            reply_parts: [{start: 0, end: 15, quotes: ['Who would set it up?']}]}}}};
+      return {ok: true, status: 200, json: async () => data};
+    },
+  });
+  vm.runInContext(script, context);
+  await context.restoreSession();
+  const marks = line => element('transcripts').children[line].children[1].children
+    .filter(child => typeof child !== 'string').map(mark => mark.dataset.n);
+  assert.deepEqual(marks(0), ['1', '2']);
+  assert.deepEqual(marks(1), ['3']);
+  // The pinned reply answers the second line, so its cite uses that line's number.
+  const part = element('live-reply').children.find(child => typeof child !== 'string' && child.className === 'part');
+  assert.equal(part.dataset.n, '3');
+  assert.equal(part.children.at(-1).children[0].textContent, '3');
+});
+
+test('while recording, the call says who agreed and where the audio and words go', () => {
+  const {document} = fakeDocument();
+  const context = vm.createContext({document, location: {origin: 'chrome-extension://demo'}, window: {addEventListener() {}},
+    clearTimeout, setTimeout});
+  vm.runInContext(script, context);
+  assert.equal(context.consentFlow('scribe', ['Claude (claude-opus-5-5)', 'Ollama (llama3)']),
+    'Meeting audio goes to ElevenLabs Scribe. Final lines and your facts go to Claude, or if unavailable, Ollama for coaching.');
+  assert.equal(context.consentFlow('local', ['Nowhere: coaching is not configured']), 'Audio stays on this computer.');
 });

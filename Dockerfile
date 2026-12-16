@@ -8,7 +8,7 @@ WORKDIR /app
 # Dependencies first, so code changes don't reinstall them.
 COPY pyproject.toml README.md ./
 COPY backend/app/__init__.py backend/app/__init__.py
-RUN pip install .
+RUN pip install ".[postgres]"
 
 COPY backend/ backend/
 COPY ml/signal_classifier/comparison_v1.json ml/signal_classifier/
@@ -18,4 +18,6 @@ USER copilot
 
 EXPOSE 8080
 # The app is served from the source tree (not site-packages) so its UI assets and guides are found.
-CMD ["python", "-m", "uvicorn", "app.main:app", "--app-dir", "backend", "--host", "0.0.0.0", "--port", "8080", "--proxy-headers", "--forwarded-allow-ips", "*"]
+# --ws-max-size: refuse WebSocket messages over 1 MiB before buffering them (default 16 MiB); capture sockets
+# enforce their own 64 KiB limit with a clearer close reason.
+CMD ["python", "-m", "uvicorn", "app.main:app", "--app-dir", "backend", "--host", "0.0.0.0", "--port", "8080", "--proxy-headers", "--forwarded-allow-ips", "*", "--ws-max-size", "1048576"]

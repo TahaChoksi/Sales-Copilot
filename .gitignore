@@ -12,5 +12,7 @@ dist/
 .audio-evaluation/
 extension/node_modules/
 .training-examples/
+.sessions/
 
 /Ollama_Key.txt
+.venv/

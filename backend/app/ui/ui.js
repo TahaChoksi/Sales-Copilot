@@ -190,7 +190,6 @@ render();
 const initial=new URL(location.href).searchParams.get("session");
 if(initial)void task(async()=>remember(await request("/api/v1/sessions/"+encodeURIComponent(initial))));
 
-import("/workspace/assets/tweak.js").catch(()=>{});
 
 // Signature, as on the coach page: point at evidence in the panel or the transcript and a hairline joins the two.
 var wsThread;

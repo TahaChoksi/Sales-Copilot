@@ -1,7 +1,7 @@
 // Cloudflare front for the Pitch Lens backend.
 // 1. Every request must carry a valid Cloudflare Access token, or it gets a 403.
-// 2. Valid requests go to one container instance named "main". Sessions live in that instance's memory,
-//    so all users and tabs must reach the same one.
+// 2. Valid requests go to one container instance named "main". Live sessions are held in that instance's
+//    memory (and saved to SALES_COPILOT_SESSIONS_DB when set), so all users and tabs must reach the same one.
 import {DurableObject} from "cloudflare:workers";
 import {AccessError, normaliseTeamDomain, verifyAccessJwt} from "./access";
 
@@ -13,14 +13,15 @@ export interface Env {
 }
 
 const PORT = 8080;
-// Sessions are lost when the container stops, so keep it up for the longest the platform allows after the
-// last request. Open WebSockets and live-update streams count as activity.
+// Without SALES_COPILOT_SESSIONS_DB, sessions are lost when the container stops, so keep it up for the longest
+// the platform allows after the last request. Open WebSockets and live-update streams count as activity.
 const KEEP_ALIVE_MS = 6 * 60 * 60 * 1000;
 // Backend settings handed to the container: plain vars from wrangler.jsonc and secrets from `wrangler secret put`.
 const BACKEND_SETTINGS = [
   "SALES_COPILOT_EXTENSION_ORIGIN", "ELEVENLABS_API_KEY", "SALES_COPILOT_KEYTERMS",
   "SALES_COPILOT_COACH_PROVIDERS", "ANTHROPIC_API_KEY", "SALES_COPILOT_CLAUDE_MODEL",
   "SALES_COPILOT_LLM_MODEL", "SALES_COPILOT_OLLAMA_BASE_URL", "OLLAMA_API_KEY", "SALES_COPILOT_OLLAMA_TIMEOUT",
+  "SALES_COPILOT_SESSIONS_DB",
 ];
 
 export class Backend extends DurableObject<Env> {

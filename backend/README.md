@@ -3,13 +3,13 @@
 The default workspace now supports model-based coaching. See the [model setup and API](MODELS.md) for Scribe, Ollama, sentiment, and opt-in feedback.
 
 
-A **local text-based backend MVP** for a future real-time sales coach. It analyses simulated text turns for buyer signals and objections, recommends a next action when appropriate, and stores a session history in memory.
+A **local text-based backend MVP** for a future real-time sales coach. It analyses simulated text turns for buyer signals and objections, recommends a next action when appropriate, and stores a session history in memory, saved to a database when one is configured.
 
 **Scope:** The default backend processes text with hand-written sales rules. An
 opt-in local speech model and Google Meet audio capture prototype are now
 available; see [voice setup and limitations](VOICE.md). The sales classifier is
 not a trained model. This application is **not safe to expose publicly**: there
-is no account login, consent framework, persistent database or encrypted storage.
+is no account login, consent framework or encrypted storage.
 Use synthetic or explicitly authorised test conversations.
 
 ## Prerequisites
@@ -62,8 +62,34 @@ Use `python -m pytest -v` for individual test results. On macOS/Linux, if
 The MVP acceptance suite includes REST/WebSocket parity, invalid input recovery,
 missing and ended sessions, product-fact isolation, and independent store snapshots.
 
-Run one server process: in-memory sessions are local to that process. Reloading
-the server clears sessions; multiple workers do not share them.
+Run one server process: each process keeps its own copy of live sessions, so
+multiple workers do not share them.
+
+To also run the persistence tests against Postgres, point
+`SALES_COPILOT_TEST_POSTGRES_URL` at a disposable database (the tests drop its
+session tables). Without it those cases are skipped and SQLite is still tested.
+
+## Keep sessions across restarts
+
+By default sessions live in memory and a restart clears them. Set
+`SALES_COPILOT_SESSIONS_DB` before starting the server to save every change as it
+happens; sessions are read back on first use after a restart or redeploy.
+
+| Value | Storage |
+|---|---|
+| unset | Memory only (the default for `uvicorn` and the tests) |
+| a file path, e.g. `.sessions/sessions.sqlite` | Local SQLite file. `./start-workspace.sh` uses this path unless you set another |
+| `postgresql://user:password@host/db` | Postgres, for hosts whose disk is wiped on restart. Install with `pip install -e ".[postgres]"` |
+
+The database holds call transcripts, reviewed turns, product facts and coaching:
+keep the file or database private. The tables are created on first start.
+
+`DELETE /api/v1/sessions/{session_id}` removes a call and everything stored for it
+(transcript, turns, coaching, timings) from memory and the database, for example
+when a participant withdraws consent. Set `SALES_COPILOT_RETENTION_DAYS` to a whole
+number of days to remove ended calls that ended longer ago than that; unset keeps
+them forever. Expired calls are removed at startup and at most hourly when a new
+session is created. Calls that were never ended are kept.
 
 ## Agreed MVP decisions
 
@@ -74,7 +100,7 @@ the server clears sessions; multiple workers do not share them.
   facts verbatim, but the application does not independently verify them.
 - Deterministic rules with literal transcript evidence, no purchase probability,
   and at most one recommendation per customer turn. Refusal suppresses coaching.
-- In-memory session history; salesperson replies do not resolve observed concerns.
+- In-memory session history (optionally saved to SQLite or Postgres); salesperson replies do not resolve observed concerns.
   Store inputs and returned snapshots are copied to prevent external mutation.
 - Existing v1 response contracts retained, with no new production dependencies.
 
@@ -88,6 +114,7 @@ contracts. Changes to these decisions require agreement before implementation.
 | Method | Endpoint | Description |
 |---|---|---|
 | GET | `/health` | Health check |
+| GET | `/ready` | Readiness: whether session storage (memory, SQLite or Postgres) answers, and which coach providers and transcription are configured. 503 when storage is unreachable. No secrets or URLs |
 | POST | `/api/v1/analyse` | Analyse one message without creating a session |
 | POST | `/api/v1/sessions` | Start a session with explicit product facts |
 | GET | `/api/v1/sessions/{id}` | Read session and its turns |

@@ -41,8 +41,8 @@ No runtime requests leave the machine.
 
 ## Iterations
 
-Every iteration's full stylesheet is kept in `backend/app/ui/iterations/` and listed in
-`manifest.json`; the floating **Iterations** slider in the app switches between them.
+The per-iteration stylesheets, the **Iterations** slider and the direction mockups were removed from the repository on
+16 Dec 2026; only the current `backend/app/ui/style.css` is kept. They remain in git history before that date.
 
 (Scores and fixes are appended per round below.)
 

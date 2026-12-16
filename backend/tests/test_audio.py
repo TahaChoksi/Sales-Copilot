@@ -313,3 +313,32 @@ def test_audio_handshake_owns_speaker_and_coaching_gate_even_if_adapter_guesses(
     assert record["segment"]["speaker"] is None
     assert record["segment"]["review_required"]
     assert record["turn"] is None
+
+
+def test_local_capture_rejects_oversized_messages_and_floods(monkeypatch):
+    from app import audio
+    from app.audio import MAX_MESSAGE_BYTES
+
+    client, session_id = create_client(FakeTranscriber())
+    path = f"/api/v1/sessions/{session_id}/audio"
+    with client.websocket_connect(path) as socket:
+        socket.send_json(start_message(source_id="large"))
+        assert socket.receive_json()["type"] == "audio_ready"
+        socket.send_text("x" * (MAX_MESSAGE_BYTES + 1))
+        assert socket.receive_json()["code"] == "audio_frame_too_large"
+        with pytest.raises(WebSocketDisconnect) as caught:
+            socket.receive_json()
+        assert caught.value.code == 1008 and str(MAX_MESSAGE_BYTES) in caught.value.reason
+    monkeypatch.setattr(audio, "MESSAGE_BURST", 2)
+    monkeypatch.setattr(audio, "MESSAGES_PER_SECOND", 0)
+    with client.websocket_connect(path) as socket:
+        socket.send_json(start_message(source_id="flood"))
+        assert socket.receive_json()["type"] == "audio_ready"
+        for _ in range(2):
+            assert send_frame(socket, bytes(FRAME_BYTES))[-1]["type"] == "audio_ack"
+        socket.send_bytes(bytes(FRAME_BYTES))
+        assert socket.receive_json()["code"] == "audio_rate_exceeded"
+        with pytest.raises(WebSocketDisconnect) as caught:
+            socket.receive_json()
+        assert caught.value.code == 1008
+    assert client.get(f"/api/v1/sessions/{session_id}").json()["status"] == "active"
